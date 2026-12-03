@@ -1,0 +1,14 @@
+[project]
+name = "tricount-wrapped"
+version = "0.1.0"
+description = "Python CLI that fetches shared Tricount expenses, computes yearly analytics, and builds a self-contained mobile-first Spotify Wrapped HTML report."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "requests>=2.31.0",
+    "cryptography>=42.0.0",
+    "Jinja2>=3.1.0",
+]
+
+[tool.uv]
+package = false

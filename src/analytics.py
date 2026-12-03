@@ -1,0 +1,1083 @@
+"""Analytics engine for transforming Tricount data into a Wrapped report."""
+
+from __future__ import annotations
+
+import json
+import unicodedata
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+from typing import Any, Literal
+
+from src.models import Expense, Participant, TricountData
+
+TWO_DECIMALS = Decimal("0.01")
+ZERO = Decimal("0.00")
+HUNDRED = Decimal("100")
+
+_EXCLUDED_ENTRY_TYPES = frozenset({"BALANCE", "REIMBURSEMENT", "SETTLEMENT", "INCOME"})
+
+_CURRENCY_SYMBOLS: dict[str, str] = {
+    "EUR": "€",
+    "USD": "$",
+    "GBP": "£",
+}
+
+_MONTH_LABELS: dict[int, tuple[str, str]] = {
+    1: ("Ene", "Enero"),
+    2: ("Feb", "Febrero"),
+    3: ("Mar", "Marzo"),
+    4: ("Abr", "Abril"),
+    5: ("May", "Mayo"),
+    6: ("Jun", "Junio"),
+    7: ("Jul", "Julio"),
+    8: ("Ago", "Agosto"),
+    9: ("Sep", "Septiembre"),
+    10: ("Oct", "Octubre"),
+    11: ("Nov", "Noviembre"),
+    12: ("Dic", "Diciembre"),
+}
+
+_WEEKDAY_LABELS: dict[int, tuple[str, str]] = {
+    0: ("L", "Lunes"),
+    1: ("M", "Martes"),
+    2: ("X", "Miércoles"),
+    3: ("J", "Jueves"),
+    4: ("V", "Viernes"),
+    5: ("S", "Sábado"),
+    6: ("D", "Domingo"),
+}
+
+
+class EmptyPeriodError(ValueError):
+    """Raised when no valid expenses exist for the requested reporting period."""
+
+
+@dataclass(frozen=True)
+class FunComparison:
+    """Relatable item count equivalent to the total amount spent."""
+
+    label: str
+    count: int
+    unit_price: Decimal
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "label": self.label,
+            "count": self.count,
+            "unit_price": float(self.unit_price),
+        }
+
+
+@dataclass(frozen=True)
+class ReportMeta:
+    """Metadata describing the Tricount and reporting period."""
+
+    title: str
+    emoji: str | None
+    period_label: str
+    is_all_time: bool
+    year: int | None
+    currency: str
+    currency_symbol: str
+    participants: tuple[str, ...]
+    generated_at: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "title": self.title,
+            "emoji": self.emoji,
+            "period_label": self.period_label,
+            "is_all_time": self.is_all_time,
+            "year": self.year,
+            "currency": self.currency,
+            "currency_symbol": self.currency_symbol,
+            "participants": list(self.participants),
+            "generated_at": self.generated_at,
+        }
+
+
+@dataclass(frozen=True)
+class ReportTotals:
+    """Aggregate spending totals for the period."""
+
+    total_spent: Decimal
+    total_spent_formatted: str
+    expense_count: int
+    average_ticket: Decimal
+    average_ticket_formatted: str
+    fun_comparison: FunComparison
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "total_spent": float(self.total_spent),
+            "total_spent_formatted": self.total_spent_formatted,
+            "expense_count": self.expense_count,
+            "average_ticket": float(self.average_ticket),
+            "average_ticket_formatted": self.average_ticket_formatted,
+            "fun_comparison": self.fun_comparison.to_dict(),
+        }
+
+
+@dataclass(frozen=True)
+class PayerStat:
+    """Per-payer spending breakdown."""
+
+    id: str
+    name: str
+    count: int
+    count_pct: Decimal
+    total: Decimal
+    total_formatted: str
+    total_pct: Decimal
+    avg_ticket: Decimal
+    avg_ticket_formatted: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "count": self.count,
+            "count_pct": float(self.count_pct),
+            "total": float(self.total),
+            "total_formatted": self.total_formatted,
+            "total_pct": float(self.total_pct),
+            "avg_ticket": float(self.avg_ticket),
+            "avg_ticket_formatted": self.avg_ticket_formatted,
+        }
+
+
+@dataclass(frozen=True)
+class RivalryReport:
+    """Comparison of how often and how much each participant paid."""
+
+    payers: tuple[PayerStat, ...]
+    top_by_count_name: str
+    top_by_amount_name: str
+    tagline: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "payers": [payer.to_dict() for payer in self.payers],
+            "top_by_count_name": self.top_by_count_name,
+            "top_by_amount_name": self.top_by_amount_name,
+            "tagline": self.tagline,
+        }
+
+
+@dataclass(frozen=True)
+class MonthStat:
+    """Spending totals for a single calendar month."""
+
+    month: int
+    short_label: str
+    label: str
+    total: Decimal
+    total_formatted: str
+    count: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "month": self.month,
+            "short_label": self.short_label,
+            "label": self.label,
+            "total": float(self.total),
+            "total_formatted": self.total_formatted,
+            "count": self.count,
+        }
+
+
+@dataclass(frozen=True)
+class MonthlyReport:
+    """12-month spending distribution and extremes."""
+
+    months: tuple[MonthStat, ...]
+    peak_month: MonthStat
+    quietest_month: MonthStat
+    quietest_active_month: MonthStat | None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "months": [item.to_dict() for item in self.months],
+            "peak_month": self.peak_month.to_dict(),
+            "quietest_month": self.quietest_month.to_dict(),
+            "quietest_active_month": (
+                self.quietest_active_month.to_dict()
+                if self.quietest_active_month is not None
+                else None
+            ),
+        }
+
+
+@dataclass(frozen=True)
+class ClassicItem:
+    """Aggregated recurring expense concept."""
+
+    concept: str
+    display_label: str
+    count: int
+    total: Decimal
+    total_formatted: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "concept": self.concept,
+            "display_label": self.display_label,
+            "count": self.count,
+            "total": float(self.total),
+            "total_formatted": self.total_formatted,
+        }
+
+
+@dataclass(frozen=True)
+class ClassicsReport:
+    """Top recurring concepts ranked by frequency and by total amount."""
+
+    by_frequency: tuple[ClassicItem, ...]
+    by_amount: tuple[ClassicItem, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "by_frequency": [item.to_dict() for item in self.by_frequency],
+            "by_amount": [item.to_dict() for item in self.by_amount],
+        }
+
+
+@dataclass(frozen=True)
+class EpicExpense:
+    """Top individual high-value expense entry."""
+
+    rank: int
+    description: str
+    amount: Decimal
+    amount_formatted: str
+    date: str
+    date_formatted: str
+    payer_name: str
+    category: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rank": self.rank,
+            "description": self.description,
+            "amount": float(self.amount),
+            "amount_formatted": self.amount_formatted,
+            "date": self.date,
+            "date_formatted": self.date_formatted,
+            "payer_name": self.payer_name,
+            "category": self.category,
+        }
+
+
+@dataclass(frozen=True)
+class SmallestExpense:
+    """Lowest individual valid expense entry."""
+
+    description: str
+    amount: Decimal
+    amount_formatted: str
+    date: str
+    date_formatted: str
+    payer_name: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "description": self.description,
+            "amount": float(self.amount),
+            "amount_formatted": self.amount_formatted,
+            "date": self.date,
+            "date_formatted": self.date_formatted,
+            "payer_name": self.payer_name,
+        }
+
+
+@dataclass(frozen=True)
+class WeekdayStat:
+    """Spending totals for a single day of the week (0=Monday .. 6=Sunday)."""
+
+    weekday: int
+    short_label: str
+    label: str
+    total: Decimal
+    total_formatted: str
+    count: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "weekday": self.weekday,
+            "short_label": self.short_label,
+            "label": self.label,
+            "total": float(self.total),
+            "total_formatted": self.total_formatted,
+            "count": self.count,
+        }
+
+
+@dataclass(frozen=True)
+class SpendingStreak:
+    """Longest sequence of consecutive calendar days with at least one expense."""
+
+    days: int
+    start_date: str
+    end_date: str
+    range_formatted: str
+    expense_count: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "days": self.days,
+            "start_date": self.start_date,
+            "end_date": self.end_date,
+            "range_formatted": self.range_formatted,
+            "expense_count": self.expense_count,
+        }
+
+
+@dataclass(frozen=True)
+class HabitsReport:
+    """Weekday spending distribution and streak habits."""
+
+    weekdays: tuple[WeekdayStat, ...]
+    favorite_weekday: WeekdayStat
+    longest_streak: SpendingStreak
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "weekdays": [item.to_dict() for item in self.weekdays],
+            "favorite_weekday": self.favorite_weekday.to_dict(),
+            "longest_streak": self.longest_streak.to_dict(),
+        }
+
+
+@dataclass(frozen=True)
+class HighlightItem:
+    """Single key-value highlight for the final summary card."""
+
+    label: str
+    value: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "label": self.label,
+            "value": self.value,
+        }
+
+
+@dataclass(frozen=True)
+class SummaryReport:
+    """Couple archetype and key highlights for the final receipt slide."""
+
+    archetype_title: str
+    archetype_subtitle: str
+    highlights: tuple[HighlightItem, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "archetype_title": self.archetype_title,
+            "archetype_subtitle": self.archetype_subtitle,
+            "highlights": [item.to_dict() for item in self.highlights],
+        }
+
+
+@dataclass(frozen=True)
+class WrappedReport:
+    """Complete Tricount Wrapped analytics payload."""
+
+    meta: ReportMeta
+    totals: ReportTotals
+    rivalry: RivalryReport
+    monthly: MonthlyReport
+    classics: ClassicsReport
+    epic_expenses: tuple[EpicExpense, ...]
+    smallest_expense: SmallestExpense
+    habits: HabitsReport
+    summary: SummaryReport
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the complete report into a JSON-compatible dictionary."""
+        return {
+            "meta": self.meta.to_dict(),
+            "totals": self.totals.to_dict(),
+            "rivalry": self.rivalry.to_dict(),
+            "monthly": self.monthly.to_dict(),
+            "classics": self.classics.to_dict(),
+            "epic_expenses": [item.to_dict() for item in self.epic_expenses],
+            "smallest_expense": self.smallest_expense.to_dict(),
+            "habits": self.habits.to_dict(),
+            "summary": self.summary.to_dict(),
+        }
+
+
+def _quantize(value: Decimal) -> Decimal:
+    """Quantize a Decimal amount to two decimal places using ROUND_HALF_UP."""
+    quantized = value.quantize(TWO_DECIMALS, rounding=ROUND_HALF_UP)
+    return ZERO if quantized == ZERO else quantized
+
+
+def _get_currency_symbol(currency: str) -> str:
+    """Resolve display symbol for an ISO currency code."""
+    code = (currency or "EUR").strip().upper() or "EUR"
+    return _CURRENCY_SYMBOLS.get(code, code)
+
+
+def normalize_description(text: str) -> str:
+    """Normalize an expense description by removing accents, lowercasing, and collapsing whitespace."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    stripped_accents = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return " ".join(stripped_accents.lower().split())
+
+
+def load_aliases(path: Path | None) -> dict[str, dict[str, str]]:
+    """Load concept aliases from JSON, supporting both structured and flat schemas."""
+    if path is None:
+        return {"exact": {}, "contains": {}}
+
+    file_path = Path(path)
+    raw_content = file_path.read_text(encoding="utf-8")
+    parsed = json.loads(raw_content)
+
+    if not isinstance(parsed, dict):
+        raise ValueError("Aliases JSON must be an object mapping variants to canonical names.")
+
+    is_structured = (
+        ("exact" in parsed and isinstance(parsed["exact"], dict))
+        or ("contains" in parsed and isinstance(parsed["contains"], dict))
+        or (len(parsed) > 0 and set(parsed.keys()).issubset({"exact", "contains"}))
+    )
+
+    exact_raw: dict[str, Any]
+    contains_raw: dict[str, Any]
+
+    if is_structured:
+        exact_candidate = parsed.get("exact", {})
+        contains_candidate = parsed.get("contains", {})
+        if not isinstance(exact_candidate, dict) or not isinstance(contains_candidate, dict):
+            raise ValueError("Structured aliases must map 'exact' and 'contains' to JSON objects.")
+        exact_raw = exact_candidate
+        contains_raw = contains_candidate
+    else:
+        exact_raw = parsed
+        contains_raw = {}
+
+    return {
+        "exact": _normalize_alias_section(exact_raw, "exact"),
+        "contains": _normalize_alias_section(contains_raw, "contains"),
+    }
+
+
+def _normalize_alias_section(mapping: dict[str, Any], section_name: str) -> dict[str, str]:
+    """Validate and normalize keys in a single alias mapping section."""
+    normalized_map: dict[str, str] = {}
+    for key, value in mapping.items():
+        if not isinstance(key, str) or not isinstance(value, str):
+            raise ValueError(f"Alias entries in '{section_name}' must map strings to strings.")
+        norm_key = normalize_description(key)
+        canonical = " ".join(value.split())
+        if norm_key and canonical:
+            normalized_map[norm_key] = canonical
+    return normalized_map
+
+
+def apply_aliases(normalized: str, aliases: dict[str, dict[str, str]] | None) -> str:
+    """Resolve a normalized description against exact and substring alias rules."""
+    if not aliases:
+        return normalized
+
+    exact = aliases.get("exact", {})
+    if normalized in exact:
+        return exact[normalized]
+
+    contains = aliases.get("contains", {})
+    for pattern, canonical in sorted(
+        contains.items(), key=lambda item: len(item[0]), reverse=True
+    ):
+        if pattern and pattern in normalized:
+            return canonical
+
+    return normalized
+
+
+def is_valid_expense(expense: Expense) -> bool:
+    """Return True if an expense represents an active shared outflow (not settlement/income)."""
+    status = (expense.status or "").strip().upper()
+    tx_type = (expense.transaction_type or "").strip().upper()
+    entry_type = (expense.entry_type or "").strip().upper()
+
+    return (
+        status == "ACTIVE"
+        and tx_type not in _EXCLUDED_ENTRY_TYPES
+        and entry_type not in _EXCLUDED_ENTRY_TYPES
+        and expense.raw_amount < Decimal("0")
+        and expense.amount > Decimal("0")
+    )
+
+
+def format_currency(amount: Decimal, currency: str) -> str:
+    """Format a Decimal monetary amount using Spanish separators ('.' thousands, ',' decimal)."""
+    quantized = _quantize(amount)
+    sign = "-" if quantized < ZERO else ""
+    abs_val = abs(quantized)
+    us_formatted = f"{abs_val:,.2f}"
+    es_formatted = us_formatted.replace(",", "_").replace(".", ",").replace("_", ".")
+    symbol = _get_currency_symbol(currency)
+    return f"{sign}{es_formatted} {symbol}"
+
+
+def _format_short_date(target_date: date) -> str:
+    """Format a date as a compact Spanish label such as '4 ago 2026'."""
+    short_month = _MONTH_LABELS[target_date.month][0].lower()
+    return f"{target_date.day} {short_month} {target_date.year}"
+
+
+def _format_date_range(start_date: date, end_date: date) -> str:
+    """Format an inclusive date range in natural Spanish."""
+    if start_date == end_date:
+        return _format_short_date(start_date)
+    if start_date.year == end_date.year and start_date.month == end_date.month:
+        short_month = _MONTH_LABELS[end_date.month][0].lower()
+        return f"{start_date.day}–{end_date.day} {short_month} {end_date.year}"
+    if start_date.year == end_date.year:
+        start_month = _MONTH_LABELS[start_date.month][0].lower()
+        end_month = _MONTH_LABELS[end_date.month][0].lower()
+        return f"{start_date.day} {start_month} – {end_date.day} {end_month} {end_date.year}"
+    return f"{_format_short_date(start_date)} – {_format_short_date(end_date)}"
+
+
+def _capitalize_readable(text: str) -> str:
+    """Produce a readable display label while preserving intentional mixed casing."""
+    cleaned = " ".join(text.split())
+    if not cleaned:
+        return "Sin concepto"
+    if cleaned == cleaned.lower() or cleaned == cleaned.upper():
+        return cleaned[0].upper() + cleaned[1:].lower()
+    return cleaned
+
+
+def _resolve_year_filter(year: int | Literal["all"] | None) -> int | None:
+    """Normalize the year filter parameter into an integer year or None for all-time."""
+    if year is None:
+        return None
+    if isinstance(year, bool):
+        raise ValueError(f"Invalid year filter: {year!r}")
+    if isinstance(year, int):
+        return year
+    if isinstance(year, str):
+        cleaned = year.strip()
+        if cleaned.lower() == "all":
+            return None
+        try:
+            return int(cleaned)
+        except ValueError as exc:
+            raise ValueError(f"Invalid year filter: {year!r}") from exc
+    raise ValueError(f"Invalid year filter: {year!r}")
+
+
+def _build_participants_list(
+    participants: tuple[Participant, ...],
+    expenses: list[Expense],
+) -> tuple[str, ...]:
+    """Return ordered participant display names relevant to the Tricount."""
+    active_payer_ids = {exp.payer_id for exp in expenses}
+    names: list[str] = []
+    seen_ids: set[str] = set()
+
+    for participant in participants:
+        if participant.id in seen_ids:
+            continue
+        if participant.status.strip().upper() == "ACTIVE" or participant.id in active_payer_ids:
+            names.append(participant.name.strip() or "Participante")
+            seen_ids.add(participant.id)
+
+    for expense in expenses:
+        if expense.payer_id not in seen_ids:
+            names.append(expense.payer_name.strip() or "Participante")
+            seen_ids.add(expense.payer_id)
+
+    return tuple(names)
+
+
+def _compute_fun_comparison(total_spent: Decimal) -> FunComparison:
+    """Compute a playful unit-based comparison for the total spent."""
+    if total_spent >= Decimal("7.00"):
+        label = "cafés de especialidad"
+        unit_price = Decimal("3.50")
+    elif total_spent >= Decimal("3.00"):
+        label = "cafés solos"
+        unit_price = Decimal("1.50")
+    else:
+        label = "chicles de menta"
+        unit_price = Decimal("0.20")
+
+    count = max(1, int((total_spent / unit_price).to_integral_value(rounding=ROUND_HALF_UP)))
+    return FunComparison(label=label, count=count, unit_price=unit_price)
+
+
+def _build_rivalry(
+    expenses: list[Expense],
+    participants: tuple[Participant, ...],
+    total_spent: Decimal,
+    currency: str,
+) -> RivalryReport:
+    """Build payer comparison statistics and couple rivalry tagline."""
+    participant_names: dict[str, str] = {
+        p.id: (p.name.strip() or "Participante") for p in participants
+    }
+    counts: dict[str, int] = defaultdict(int)
+    totals: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    names: dict[str, str] = {}
+
+    for expense in expenses:
+        pid = expense.payer_id
+        counts[pid] += 1
+        totals[pid] = _quantize(totals[pid] + _quantize(expense.amount))
+        if pid not in names:
+            names[pid] = participant_names.get(pid) or expense.payer_name.strip() or "Participante"
+
+    if len(names) < 2:
+        for participant in participants:
+            if (
+                participant.status.strip().upper() == "ACTIVE"
+                and participant.id not in names
+            ):
+                names[participant.id] = participant.name.strip() or "Participante"
+                counts[participant.id] = 0
+                totals[participant.id] = ZERO
+
+    total_count = len(expenses)
+    payer_stats: list[PayerStat] = []
+    for pid, name in names.items():
+        count = counts[pid]
+        payer_total = _quantize(totals[pid])
+        count_pct = (
+            _quantize((Decimal(count) / Decimal(total_count)) * HUNDRED)
+            if total_count > 0
+            else ZERO
+        )
+        total_pct = (
+            _quantize((payer_total / total_spent) * HUNDRED)
+            if total_spent > ZERO
+            else ZERO
+        )
+        avg_ticket = _quantize(payer_total / Decimal(count)) if count > 0 else ZERO
+
+        payer_stats.append(
+            PayerStat(
+                id=pid,
+                name=name,
+                count=count,
+                count_pct=count_pct,
+                total=payer_total,
+                total_formatted=format_currency(payer_total, currency),
+                total_pct=total_pct,
+                avg_ticket=avg_ticket,
+                avg_ticket_formatted=format_currency(avg_ticket, currency),
+            )
+        )
+
+    payers_sorted = tuple(
+        sorted(payer_stats, key=lambda p: (-p.total, -p.count, p.name.lower()))
+    )
+    top_by_amount = payers_sorted[0]
+    top_by_count = max(payer_stats, key=lambda p: (p.count, p.total, -len(p.name)))
+
+    active_payers = [p for p in payers_sorted if p.count > 0]
+    if len(active_payers) <= 1:
+        tagline = (
+            f"{top_by_amount.name} ha tirado del carro en solitario este periodo. "
+            "¡Habrá que compensarlo!"
+        )
+    elif (
+        len(active_payers) >= 2
+        and abs(payers_sorted[0].total_pct - payers_sorted[1].total_pct) <= Decimal("2.00")
+        and abs(payers_sorted[0].count_pct - payers_sorted[1].count_pct) <= Decimal("2.00")
+    ):
+        tagline = "Empate técnico de manual: ni un Bizum de más ni un ticket de menos."
+    elif top_by_count.id == top_by_amount.id:
+        tagline = (
+            f"{top_by_amount.name} domina el marcador en todo: más tickets y más dinero adelantado. "
+            "El resto toca devolverlo en cenas."
+        )
+    else:
+        tagline = (
+            f"{top_by_count.name} pasa la tarjeta a todas horas, pero {top_by_amount.name} "
+            "aparece cuando toca soltar la artillería pesada."
+        )
+
+    return RivalryReport(
+        payers=payers_sorted,
+        top_by_count_name=top_by_count.name,
+        top_by_amount_name=top_by_amount.name,
+        tagline=tagline,
+    )
+
+
+def _build_monthly(expenses: list[Expense], currency: str) -> MonthlyReport:
+    """Build 12-month spending totals and peak/quietest month highlights."""
+    month_totals: dict[int, Decimal] = {m: ZERO for m in range(1, 13)}
+    month_counts: dict[int, int] = {m: 0 for m in range(1, 13)}
+
+    for expense in expenses:
+        m = expense.date.month
+        month_totals[m] = _quantize(month_totals[m] + _quantize(expense.amount))
+        month_counts[m] += 1
+
+    months = tuple(
+        MonthStat(
+            month=m,
+            short_label=_MONTH_LABELS[m][0],
+            label=_MONTH_LABELS[m][1],
+            total=month_totals[m],
+            total_formatted=format_currency(month_totals[m], currency),
+            count=month_counts[m],
+        )
+        for m in range(1, 13)
+    )
+
+    peak_month = max(months, key=lambda item: (item.total, item.count, -item.month))
+    quietest_month = min(months, key=lambda item: (item.total, item.count, item.month))
+    active_months = [item for item in months if item.count > 0]
+    quietest_active_month = (
+        min(active_months, key=lambda item: (item.total, item.count, item.month))
+        if active_months
+        else None
+    )
+
+    return MonthlyReport(
+        months=months,
+        peak_month=peak_month,
+        quietest_month=quietest_month,
+        quietest_active_month=quietest_active_month,
+    )
+
+
+def _build_classics(
+    expenses: list[Expense],
+    aliases: dict[str, dict[str, str]] | None,
+    currency: str,
+) -> ClassicsReport:
+    """Group expenses by normalized/aliased concept and return top 5 by frequency and amount."""
+    counts: dict[str, int] = defaultdict(int)
+    totals: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    raw_variants: dict[str, Counter[str]] = defaultdict(Counter)
+    alias_labels: dict[str, Counter[str]] = defaultdict(Counter)
+
+    for expense in expenses:
+        raw_desc = " ".join(expense.description.split())
+        norm = normalize_description(raw_desc)
+        if not norm:
+            norm = "gasto sin concepto"
+            raw_desc = "Gasto sin concepto"
+
+        aliased = apply_aliases(norm, aliases)
+        alias_matched = aliased != norm or norm in (aliases or {}).get("exact", {})
+        concept = normalize_description(aliased) or norm
+
+        counts[concept] += 1
+        totals[concept] = _quantize(totals[concept] + _quantize(expense.amount))
+        raw_variants[concept][raw_desc] += 1
+        if alias_matched:
+            alias_labels[concept][aliased] += 1
+
+    items: list[ClassicItem] = []
+    for concept, count in counts.items():
+        if alias_labels[concept]:
+            preferred = alias_labels[concept].most_common(1)[0][0]
+            display_label = _capitalize_readable(preferred)
+        else:
+            preferred = raw_variants[concept].most_common(1)[0][0]
+            display_label = _capitalize_readable(preferred)
+
+        total = _quantize(totals[concept])
+        items.append(
+            ClassicItem(
+                concept=concept,
+                display_label=display_label,
+                count=count,
+                total=total,
+                total_formatted=format_currency(total, currency),
+            )
+        )
+
+    by_frequency = tuple(
+        sorted(items, key=lambda item: (-item.count, -item.total, item.concept))[:5]
+    )
+    by_amount = tuple(
+        sorted(items, key=lambda item: (-item.total, -item.count, item.concept))[:5]
+    )
+
+    return ClassicsReport(by_frequency=by_frequency, by_amount=by_amount)
+
+
+def _build_epic_and_smallest(
+    expenses: list[Expense],
+    default_currency: str,
+) -> tuple[tuple[EpicExpense, ...], SmallestExpense]:
+    """Extract the top 3 largest expenses and the single smallest expense."""
+    by_desc = sorted(
+        expenses,
+        key=lambda exp: (-_quantize(exp.amount), -exp.date.timestamp(), exp.id),
+    )
+
+    epic_list: list[EpicExpense] = []
+    for idx, exp in enumerate(by_desc[:3], start=1):
+        amount = _quantize(exp.amount)
+        exp_currency = (exp.currency or default_currency).strip().upper() or default_currency
+        category = (exp.category_custom or exp.category or "").strip() or "General"
+        epic_list.append(
+            EpicExpense(
+                rank=idx,
+                description=" ".join(exp.description.split()) or "Sin descripción",
+                amount=amount,
+                amount_formatted=format_currency(amount, exp_currency),
+                date=exp.date.strftime("%Y-%m-%d"),
+                date_formatted=_format_short_date(exp.date.date()),
+                payer_name=exp.payer_name.strip() or "Participante",
+                category=category,
+            )
+        )
+
+    lowest = min(
+        expenses,
+        key=lambda exp: (_quantize(exp.amount), -exp.date.timestamp(), exp.id),
+    )
+    lowest_amount = _quantize(lowest.amount)
+    lowest_currency = (lowest.currency or default_currency).strip().upper() or default_currency
+    smallest = SmallestExpense(
+        description=" ".join(lowest.description.split()) or "Sin descripción",
+        amount=lowest_amount,
+        amount_formatted=format_currency(lowest_amount, lowest_currency),
+        date=lowest.date.strftime("%Y-%m-%d"),
+        date_formatted=_format_short_date(lowest.date.date()),
+        payer_name=lowest.payer_name.strip() or "Participante",
+    )
+
+    return tuple(epic_list), smallest
+
+
+def _build_habits(expenses: list[Expense], currency: str) -> HabitsReport:
+    """Compute weekday spending totals and the longest consecutive-day spending streak."""
+    weekday_totals: dict[int, Decimal] = {d: ZERO for d in range(7)}
+    weekday_counts: dict[int, int] = {d: 0 for d in range(7)}
+    day_expense_counts: dict[date, int] = defaultdict(int)
+
+    for expense in expenses:
+        wd = expense.date.weekday()
+        weekday_totals[wd] = _quantize(weekday_totals[wd] + _quantize(expense.amount))
+        weekday_counts[wd] += 1
+        day_expense_counts[expense.date.date()] += 1
+
+    weekdays = tuple(
+        WeekdayStat(
+            weekday=wd,
+            short_label=_WEEKDAY_LABELS[wd][0],
+            label=_WEEKDAY_LABELS[wd][1],
+            total=weekday_totals[wd],
+            total_formatted=format_currency(weekday_totals[wd], currency),
+            count=weekday_counts[wd],
+        )
+        for wd in range(7)
+    )
+
+    favorite_weekday = max(
+        weekdays,
+        key=lambda item: (item.total, item.count, -item.weekday),
+    )
+
+    sorted_days = sorted(day_expense_counts.keys())
+    best_streak = _find_longest_streak(sorted_days, day_expense_counts)
+
+    return HabitsReport(
+        weekdays=weekdays,
+        favorite_weekday=favorite_weekday,
+        longest_streak=best_streak,
+    )
+
+
+def _find_longest_streak(
+    sorted_days: list[date],
+    day_expense_counts: dict[date, int],
+) -> SpendingStreak:
+    """Identify the longest consecutive calendar-day run with recorded expenses."""
+    run_start = sorted_days[0]
+    run_end = sorted_days[0]
+    run_expenses = day_expense_counts[sorted_days[0]]
+
+    best_start = run_start
+    best_end = run_end
+    best_days = 1
+    best_expenses = run_expenses
+
+    for current_day in sorted_days[1:]:
+        if current_day == run_end + timedelta(days=1):
+            run_end = current_day
+            run_expenses += day_expense_counts[current_day]
+        else:
+            run_start = current_day
+            run_end = current_day
+            run_expenses = day_expense_counts[current_day]
+
+        run_days = (run_end - run_start).days + 1
+        if (run_days, run_expenses, run_start) > (best_days, best_expenses, best_start):
+            best_days = run_days
+            best_expenses = run_expenses
+            best_start = run_start
+            best_end = run_end
+
+    return SpendingStreak(
+        days=best_days,
+        start_date=best_start.isoformat(),
+        end_date=best_end.isoformat(),
+        range_formatted=_format_date_range(best_start, best_end),
+        expense_count=best_expenses,
+    )
+
+
+def _build_summary(
+    totals: ReportTotals,
+    rivalry: RivalryReport,
+    monthly: MonthlyReport,
+    classics: ClassicsReport,
+    habits: HabitsReport,
+) -> SummaryReport:
+    """Compute a couple archetype and four concise highlights for the receipt card."""
+    top_classic = classics.by_frequency[0]
+    payers = rivalry.payers
+
+    if len(payers) >= 2 and abs(payers[0].total_pct - payers[1].total_pct) <= Decimal("5.00"):
+        archetype_title = "Equipo 50/50 de Manual"
+        archetype_subtitle = (
+            f"Os repartís la cuenta casi al milímetro ({payers[0].total_pct:.0f}% / "
+            f"{payers[1].total_pct:.0f}%) con «{top_classic.display_label}» como clásico fijo."
+        )
+    elif rivalry.top_by_count_name != rivalry.top_by_amount_name:
+        archetype_title = "Estratega y Metralleta"
+        archetype_subtitle = (
+            f"{rivalry.top_by_count_name} dispara en los pagos del día a día y "
+            f"{rivalry.top_by_amount_name} remata en los tickets grandes."
+        )
+    elif habits.favorite_weekday.weekday in (4, 5, 6) and totals.average_ticket >= Decimal("30.00"):
+        archetype_title = "Los Disfrutones del Finde"
+        archetype_subtitle = (
+            f"Los {habits.favorite_weekday.label.lower()} mandan en vuestro calendario: "
+            f"ticket medio de {totals.average_ticket_formatted} y «{top_classic.display_label}» en cabeza."
+        )
+    elif habits.longest_streak.days >= 5:
+        archetype_title = "Imparables en Racha"
+        archetype_subtitle = (
+            f"{habits.longest_streak.days} días seguidos compartiendo gastos sin tregua y "
+            f"{totals.expense_count} tickets acumulados juntos."
+        )
+    elif totals.expense_count >= 120:
+        archetype_title = "Coleccionistas de Tickets"
+        archetype_subtitle = (
+            f"{totals.expense_count} gastos compartidos y «{top_classic.display_label}» en el trono. "
+            "No se os escapa ni un café."
+        )
+    else:
+        archetype_title = "Los Foodies Inversores"
+        archetype_subtitle = (
+            f"{totals.expense_count} momentos compartidos, {totals.total_spent_formatted} en juego "
+            f"y «{top_classic.display_label}» como vuestro templo."
+        )
+
+    streak_unit = "día" if habits.longest_streak.days == 1 else "días"
+    highlights = (
+        HighlightItem(label="Total compartido", value=totals.total_spent_formatted),
+        HighlightItem(
+            label="Mes récord",
+            value=f"{monthly.peak_month.label} ({monthly.peak_month.total_formatted})",
+        ),
+        HighlightItem(
+            label="Vuestro clásico",
+            value=f"{top_classic.display_label} ({top_classic.count}x)",
+        ),
+        HighlightItem(
+            label="Racha máxima",
+            value=f"{habits.longest_streak.days} {streak_unit} ({habits.longest_streak.expense_count} gastos)",
+        ),
+    )
+
+    return SummaryReport(
+        archetype_title=archetype_title,
+        archetype_subtitle=archetype_subtitle,
+        highlights=highlights,
+    )
+
+
+def build_wrapped_report(
+    data: TricountData,
+    year: int | Literal["all"] | None = None,
+    aliases: dict[str, dict[str, str]] | None = None,
+) -> WrappedReport:
+    """Filter valid Tricount expenses for a period and compute the full WrappedReport."""
+    resolved_year = _resolve_year_filter(year)
+    all_valid = [expense for expense in data.expenses if is_valid_expense(expense)]
+
+    if not all_valid:
+        raise EmptyPeriodError("No valid expenses found in this Tricount.")
+
+    if resolved_year is None:
+        filtered = all_valid
+        is_all_time = True
+        period_label = "Todo el histórico"
+    else:
+        filtered = [exp for exp in all_valid if exp.date.year == resolved_year]
+        is_all_time = False
+        period_label = str(resolved_year)
+
+    if not filtered:
+        available_years = sorted({exp.date.year for exp in all_valid})
+        years_text = ", ".join(str(y) for y in available_years)
+        raise EmptyPeriodError(
+            f"No valid expenses found for year {resolved_year}. "
+            f"Available years: {years_text}."
+        )
+
+    currency = (data.currency or "EUR").strip().upper() or "EUR"
+    total_spent = _quantize(
+        sum((_quantize(exp.amount) for exp in filtered), ZERO)
+    )
+    expense_count = len(filtered)
+    average_ticket = _quantize(total_spent / Decimal(expense_count))
+
+    meta = ReportMeta(
+        title=data.title.strip() or "Tricount",
+        emoji=data.emoji,
+        period_label=period_label,
+        is_all_time=is_all_time,
+        year=resolved_year,
+        currency=currency,
+        currency_symbol=_get_currency_symbol(currency),
+        participants=_build_participants_list(data.participants, filtered),
+        generated_at=date.today().isoformat(),
+    )
+
+    totals = ReportTotals(
+        total_spent=total_spent,
+        total_spent_formatted=format_currency(total_spent, currency),
+        expense_count=expense_count,
+        average_ticket=average_ticket,
+        average_ticket_formatted=format_currency(average_ticket, currency),
+        fun_comparison=_compute_fun_comparison(total_spent),
+    )
+
+    rivalry = _build_rivalry(filtered, data.participants, total_spent, currency)
+    monthly = _build_monthly(filtered, currency)
+    classics = _build_classics(filtered, aliases, currency)
+    epic_expenses, smallest_expense = _build_epic_and_smallest(filtered, currency)
+    habits = _build_habits(filtered, currency)
+    summary = _build_summary(totals, rivalry, monthly, classics, habits)
+
+    return WrappedReport(
+        meta=meta,
+        totals=totals,
+        rivalry=rivalry,
+        monthly=monthly,
+        classics=classics,
+        epic_expenses=epic_expenses,
+        smallest_expense=smallest_expense,
+        habits=habits,
+        summary=summary,
+    )

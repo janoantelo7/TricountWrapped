@@ -1,0 +1,23 @@
+# Datos privados descargados y salida generada
+data/
+output/
+aliases.json
+
+# Entornos virtuales
+.venv/
+venv/
+env/
+
+# Caché y compilados de Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Entorno y archivos del sistema operativo
+.env
+.idea/
+.DS_Store
+Thumbs.db

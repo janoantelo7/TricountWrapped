@@ -1,1 +1,174 @@
 # TricountWrapped
+
+A Python CLI that fetches shared expenses from a public **Tricount**, computes yearly (or all-time) analytics with exact decimal precision, and generates a **100% self-contained interactive HTML report** in the style of *Spotify Wrapped*, designed mobile-first for both phones and desktops.
+
+---
+
+## What's Inside the Wrapped
+
+The output is a single offline HTML file with zero external dependencies or network requests, presenting **8 interactive stories** (with Spanish story copy):
+
+1. **Cover** — Tricount title, emoji, selected period, and participants.
+2. **The Big Total** — Total amount spent with an animated counter, expense count, average ticket, and a relatable fun comparison.
+3. **The Great Rivalry** — Side-by-side payer comparison by expense count and total amount, revealed after a brief suspense beat.
+4. **Monthly Rhythm** — Interactive monthly SVG bar chart highlighting the peak spending month and the quietest month.
+5. **Your Classics** — Top recurring expense concepts with an interactive toggle (*by count* / *by amount*) and optional alias normalization.
+6. **Hall of Fame** — Top 3 epic individual expenses plus a nod to the smallest expense of the period.
+7. **Your Habits** — Spending distribution by day of the week and the longest streak of consecutive days with expenses.
+8. **Thermal Receipt Summary & PNG Export** — Couple archetype, key period highlights, and one-click local PNG summary card download powered by HTML Canvas.
+
+### Player Controls
+- **Touch / Mouse**: tap the left 30% to go back, the right 70% to advance, and press-and-hold to pause.
+- **Keyboard**: `←` (previous), `→` (next), and `Space` (pause / resume).
+
+---
+
+## Requirements
+
+- **Python 3.11+**
+- **[`uv`](https://docs.astral.sh/uv/)** for dependency management and running scripts.
+
+Sync project dependencies (`requests`, `cryptography`, and `Jinja2`):
+
+```bash
+uv sync
+```
+
+---
+
+## Quick Start
+
+### 1. Preview with Mock Data (No API Required)
+
+Generate a complete Wrapped using deterministic sample couple expenses:
+
+```bash
+uv run build_wrapped.py --mock
+```
+
+Open the generated `output/tricount_wrapped.html` file in any browser.
+
+### 2. Build from a Public Tricount
+
+Pass your shared Tricount URL (or its public identifier key) and target year:
+
+```bash
+# Fetch by public URL for a specific year
+uv run build_wrapped.py --url "https://tricount.com/<YOUR_KEY>" --year 2026
+
+# Fetch by public key across the entire history
+uv run build_wrapped.py --key "<YOUR_KEY>" --year all
+```
+
+### 3. Rebuild from a Previously Downloaded JSON
+
+Once `data/raw_tricount.json` is saved locally, you can rebuild the report without hitting the API again (for example, after tweaking aliases or changing the period):
+
+```bash
+uv run build_wrapped.py --input data/raw_tricount.json --year 2026 --aliases aliases.json
+```
+
+---
+
+## CLI Options (`build_wrapped.py`)
+
+| Option | Default | Description |
+| :--- | :--- | :--- |
+| `--url <URL>` | — | Public Tricount share URL to fetch before building the report. Mutually exclusive with `--key` and `--mock`. |
+| `--key <KEY>` | — | Public Tricount identifier key to fetch before building the report. Mutually exclusive with `--url` and `--mock`. |
+| `--input <PATH>` | `data/raw_tricount.json` | Path to save or read the raw Tricount JSON file. |
+| `--year <YEAR \| all>` | Current year | Target year (e.g., `2026`) or `all` for full history. |
+| `--aliases <PATH>` | — | Optional path to an aliases JSON file for normalizing recurring expense concepts. |
+| `--mock` | `False` | Generate deterministic mock couple expenses without calling the API or reading `--input`. |
+| `--output <PATH>` | `output/tricount_wrapped.html` | Output path for the self-contained HTML report. |
+
+---
+
+## Standalone Fetcher & Anonymized Schema Inspector (`src/fetch_tricount.py`)
+
+You can download raw Tricount data independently or inspect its JSON schema without exposing any private financial information:
+
+```bash
+# Download raw JSON (automatically follows pagination)
+uv run src/fetch_tricount.py "https://tricount.com/<YOUR_KEY>" -o data/raw_tricount.json
+
+# Inspect the schema in anonymized mode (no descriptions, participant names, or amounts)
+uv run src/fetch_tricount.py --inspect-only
+```
+
+Additional flags include `--inspect` (fetch and print the anonymized schema), `--timeout <SECONDS>`, and `--user-agent <UA>` (also configurable via the `TRICOUNT_USER_AGENT` environment variable).
+
+---
+
+## Concept Normalization (`aliases.json`)
+
+To merge differently worded descriptions (such as *"Compra Mercadona"* and *"Super Mercadona"*) under a single concept in **Your Classics**, copy [`aliases.example.json`](aliases.example.json) to `aliases.json` and customize it:
+
+```json
+{
+  "exact": {
+    "compra mercadona": "mercadona",
+    "cafe manana": "cafe"
+  },
+  "contains": {
+    "mercadona": "mercadona",
+    "uber eats": "comida a domicilio",
+    "glovo": "comida a domicilio"
+  }
+}
+```
+
+- Normalization is case-insensitive, strips accents, and collapses redundant whitespace.
+- `exact` matches are evaluated before `contains` substring rules.
+- `aliases.json` is listed in `.gitignore` to keep your personal merchants and categories private.
+
+---
+
+## Financial Integrity Rules
+
+- **Exact monetary arithmetic**: all calculations use `decimal.Decimal` — never `float`.
+- **Real expense date**: all time-based metrics use `RegistryEntry.date`, never the app creation timestamp (`created`).
+- **Strict filtering**: reimbursements/settlements (`BALANCE`, `REIMBURSEMENT`, `SETTLEMENT`), incomes (`INCOME`), and non-active/deleted entries (`status != "ACTIVE"`) are excluded from expense analytics.
+- **Sign convention**: automatically accounts for Tricount's negative sign convention on standard outflow expenses.
+
+---
+
+## Privacy
+
+- All data fetching, analysis, and rendering happen **100% locally**.
+- The generated HTML embeds all CSS, JavaScript, and report data inline — no third-party CDNs, external requests, or trackers.
+- Sensitive paths (`data/`, `output/`, and `aliases.json`) are excluded in `.gitignore` so personal financial records are never committed.
+
+---
+
+## Project Structure
+
+```text
+TricountWrapped/
+├── build_wrapped.py        # Single CLI entry point
+├── src/
+│   ├── fetch_tricount.py   # Anonymous bunq/Tricount session client & schema inspector
+│   ├── models.py           # Domain models and Tricount JSON parser
+│   ├── analytics.py        # Metrics engine, alias normalization, streaks, and archetypes
+│   ├── mock_data.py        # Deterministic couple mock data generator
+│   └── renderer.py         # Jinja2 renderer for the self-contained HTML output
+├── templates/
+│   ├── base.html           # 8-slide Wrapped layout
+│   ├── styles.css          # Mobile-first styling and thermal receipt theme
+│   └── app.js              # Interactive story player, SVG charts, and Canvas PNG exporter
+├── tests/
+│   └── test_wrapped.py     # Unit and integration test suite
+├── aliases.example.json    # Sample concept alias configuration
+├── pyproject.toml          # Project configuration and dependencies (uv)
+└── requirements.txt        # Synchronized dependency list
+```
+
+---
+
+## Running Tests
+
+Run the unit and integration test suite with `uv`:
+
+```bash
+uv run python -m unittest discover -s tests -v
+```

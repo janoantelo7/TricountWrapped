@@ -1,0 +1,399 @@
+"""Deterministic realistic couple Tricount mock data generator."""
+
+from __future__ import annotations
+
+import random
+import uuid
+from datetime import date, datetime, timedelta
+from decimal import Decimal, ROUND_HALF_UP
+
+from src.models import Allocation, Expense, Participant, TricountData
+
+_CENT = Decimal("0.01")
+
+_MONTH_MAX_DAY: dict[int, int] = {
+    1: 31,
+    2: 28,
+    3: 31,
+    4: 30,
+    5: 31,
+    6: 30,
+    7: 31,
+    8: 31,
+    9: 30,
+    10: 31,
+    11: 30,
+    12: 31,
+}
+
+# Monthly counts sum to 150 valid expenses, with a clear August peak,
+# an empty February, and a quiet November.
+_MONTH_TARGET_COUNTS: dict[int, int] = {
+    1: 11,
+    2: 0,
+    3: 12,
+    4: 13,
+    5: 14,
+    6: 13,
+    7: 15,
+    8: 28,
+    9: 13,
+    10: 12,
+    11: 4,
+    12: 15,
+}
+
+# (description, category, min_eur, max_eur, weight)
+_RECURRING_POOL: tuple[tuple[str, str, float, float, int], ...] = (
+    ("Café de especialidad", "FOOD_AND_DRINK", 3.50, 8.20, 14),
+    ("Compra Mercadona", "GROCERIES", 32.00, 78.00, 11),
+    ("Mercadona semanal", "GROCERIES", 44.00, 89.00, 7),
+    ("Gasolina", "TRANSPORT", 42.00, 68.00, 8),
+    ("Cena sushi", "FOOD_AND_DRINK", 34.00, 64.00, 7),
+    ("Panadería artesanal", "FOOD_AND_DRINK", 4.20, 11.50, 6),
+    ("Frutería del barrio", "GROCERIES", 12.00, 26.00, 6),
+    ("Tapas viernes", "FOOD_AND_DRINK", 22.00, 48.00, 6),
+    ("Vermut domingo", "FOOD_AND_DRINK", 14.00, 32.00, 5),
+    ("Cine y palomitas", "ENTERTAINMENT", 18.00, 29.00, 4),
+    ("Uber vuelta a casa", "TRANSPORT", 9.50, 24.00, 5),
+    ("Farmacia", "OTHER", 8.50, 34.00, 4),
+    ("Brunch domingo", "FOOD_AND_DRINK", 24.00, 42.00, 4),
+    ("Ikea cosas piso", "SHOPPING", 19.00, 65.00, 3),
+    ("Helado paseo", "FOOD_AND_DRINK", 6.00, 11.00, 4),
+    ("Pizza noche peli", "FOOD_AND_DRINK", 18.00, 32.00, 4),
+    ("Ferretería piso", "SHOPPING", 7.50, 28.00, 3),
+    ("Entradas teatro", "ENTERTAINMENT", 36.00, 74.00, 2),
+)
+
+
+def _quantize(value: Decimal) -> Decimal:
+    """Round a Decimal value to 2 decimal places using ROUND_HALF_UP."""
+    return value.quantize(_CENT, rounding=ROUND_HALF_UP)
+
+
+def _make_split_allocations(
+    amount: Decimal,
+    alex_id: str,
+    lucia_id: str,
+) -> tuple[Allocation, Allocation]:
+    """Create a 50/50 allocation tuple whose parts sum exactly to amount."""
+    half = _quantize(amount / Decimal("2"))
+    remainder = amount - half
+    return (
+        Allocation(
+            participant_id=alex_id,
+            amount=half,
+            allocation_type="RATIO",
+            share_ratio=1,
+        ),
+        Allocation(
+            participant_id=lucia_id,
+            amount=remainder,
+            allocation_type="RATIO",
+            share_ratio=1,
+        ),
+    )
+
+
+def _safe_days_for_month(month: int) -> list[int]:
+    """Return candidate day numbers that prevent accidental 6+ day streaks."""
+    max_day = _MONTH_MAX_DAY[month]
+    if month == 8:
+        # Reserve Aug 9 and Aug 16 as gap guards around the Aug 10..15 streak.
+        return [
+            d
+            for d in range(1, max_day + 1)
+            if d not in (9, 10, 11, 12, 13, 14, 15, 16) and d % 5 != 0
+        ]
+    return [d for d in range(1, max_day + 1) if d % 5 != 0]
+
+
+def generate_mock_tricount(year: int | None = None, seed: int = 42) -> TricountData:
+    """Generate a deterministic mock couple Tricount dataset for testing and demos."""
+    target_year = date.today().year if year is None else year
+    rng = random.Random(seed)
+
+    alex = Participant(id="mock-participant-alex", name="Alex", status="ACTIVE")
+    lucia = Participant(id="mock-participant-lucia", name="Lucía", status="ACTIVE")
+    participants = (alex, lucia)
+
+    # Pre-build weighted pool for random expense selection.
+    descriptions = [item[0] for item in _RECURRING_POOL]
+    categories = [item[1] for item in _RECURRING_POOL]
+    ranges = [(item[2], item[3]) for item in _RECURRING_POOL]
+    weights = [item[4] for item in _RECURRING_POOL]
+
+    draft_specs: list[dict[str, object]] = []
+
+    # 1. Fixed anchor expenses guaranteeing key Wrapped highlights:
+    #    - 3 epic expenses (clearly highest in the year)
+    #    - 1 micro-expense of exactly 0.85 EUR
+    #    - 6-day consecutive spending streak in August (Aug 10..15)
+    fixed_by_month: dict[int, list[dict[str, object]]] = {
+        5: [
+            {
+                "day": 18,
+                "description": "Sofá cama salón",
+                "category": "SHOPPING",
+                "amount": Decimal("489.00"),
+                "payer": alex,
+            },
+        ],
+        8: [
+            {
+                "day": 4,
+                "description": "Vuelos y apartamento Menorca",
+                "category": "TRAVEL",
+                "amount": Decimal("648.50"),
+                "payer": alex,
+            },
+            # 6-day consecutive streak: Aug 10..15
+            {
+                "day": 10,
+                "description": "Café de especialidad",
+                "category": "FOOD_AND_DRINK",
+                "amount": Decimal("6.80"),
+                "payer": lucia,
+            },
+            {
+                "day": 11,
+                "description": "Compra Mercadona",
+                "category": "GROCERIES",
+                "amount": Decimal("58.40"),
+                "payer": lucia,
+            },
+            {
+                "day": 12,
+                "description": "Alquiler kayaks cala",
+                "category": "ENTERTAINMENT",
+                "amount": Decimal("46.00"),
+                "payer": alex,
+            },
+            {
+                "day": 13,
+                "description": "Cena sushi",
+                "category": "FOOD_AND_DRINK",
+                "amount": Decimal("54.20"),
+                "payer": alex,
+            },
+            {
+                "day": 14,
+                "description": "Gasolina",
+                "category": "TRANSPORT",
+                "amount": Decimal("51.75"),
+                "payer": lucia,
+            },
+            {
+                "day": 15,
+                "description": "Helado paseo marítimo",
+                "category": "FOOD_AND_DRINK",
+                "amount": Decimal("7.60"),
+                "payer": lucia,
+            },
+        ],
+        10: [
+            {
+                "day": 12,
+                "description": "Bolsa reutilizable súper",
+                "category": "GROCERIES",
+                "amount": Decimal("0.85"),
+                "payer": lucia,
+            },
+        ],
+        12: [
+            {
+                "day": 21,
+                "description": "Escapada spa Pirineos",
+                "category": "TRAVEL",
+                "amount": Decimal("375.00"),
+                "payer": lucia,
+            },
+        ],
+    }
+
+    # Ensure each core concept appears multiple times with exact phrasing.
+    guaranteed_concepts: list[tuple[int, str, str, Decimal]] = [
+        (1, "Compra Mercadona", "GROCERIES", Decimal("52.30")),
+        (3, "Mercadona semanal", "GROCERIES", Decimal("67.90")),
+        (4, "Cena sushi", "FOOD_AND_DRINK", Decimal("48.50")),
+        (6, "Gasolina", "TRANSPORT", Decimal("57.40")),
+        (7, "Café de especialidad", "FOOD_AND_DRINK", Decimal("7.20")),
+        (8, "Mercadona semanal", "GROCERIES", Decimal("74.10")),
+        (9, "Compra Mercadona", "GROCERIES", Decimal("46.80")),
+        (12, "Cena sushi", "FOOD_AND_DRINK", Decimal("59.00")),
+    ]
+    for month, desc, cat, amt in guaranteed_concepts:
+        safe_days = _safe_days_for_month(month)
+        fixed_by_month.setdefault(month, []).append(
+            {
+                "day": rng.choice(safe_days),
+                "description": desc,
+                "category": cat,
+                "amount": amt,
+                "payer": lucia if amt < Decimal("45.00") else alex,
+            }
+        )
+
+    # 2. Fill each month up to its target count using deterministic sampling.
+    for month in range(1, 13):
+        target_count = _MONTH_TARGET_COUNTS[month]
+        month_fixed = fixed_by_month.get(month, [])
+        for spec in month_fixed:
+            draft_specs.append(
+                {
+                    "month": month,
+                    "day": spec["day"],
+                    "description": spec["description"],
+                    "category": spec["category"],
+                    "amount": spec["amount"],
+                    "payer": spec["payer"],
+                    "status": "ACTIVE",
+                    "entry_type": "MANUAL",
+                    "transaction_type": "NORMAL",
+                    "is_income": False,
+                }
+            )
+
+        remaining = max(0, target_count - len(month_fixed))
+        safe_days = _safe_days_for_month(month)
+        for _ in range(remaining):
+            idx = rng.choices(range(len(_RECURRING_POOL)), weights=weights, k=1)[0]
+            desc = descriptions[idx]
+            cat = categories[idx]
+            low, high = ranges[idx]
+            amount = _quantize(Decimal(str(rng.uniform(low, high))))
+            # Keep Lucía paying slightly more often on everyday items and Alex on higher ones.
+            if amount <= Decimal("20.00"):
+                payer = lucia if rng.random() < 0.65 else alex
+            else:
+                payer = alex if rng.random() < 0.56 else lucia
+
+            draft_specs.append(
+                {
+                    "month": month,
+                    "day": rng.choice(safe_days),
+                    "description": desc,
+                    "category": cat,
+                    "amount": amount,
+                    "payer": payer,
+                    "status": "ACTIVE",
+                    "entry_type": "MANUAL",
+                    "transaction_type": "NORMAL",
+                    "is_income": False,
+                }
+            )
+
+    # 3. Control entries that analytics must filter out:
+    #    - 2 reimbursements (transaction_type="BALANCE")
+    #    - 1 income (transaction_type="INCOME", raw_amount > 0)
+    #    - 1 deleted expense (status="DELETED")
+    control_specs: list[dict[str, object]] = [
+        {
+            "month": 6,
+            "day": 28,
+            "description": "Bizum ajuste gastos junio",
+            "category": "OTHER",
+            "amount": Decimal("145.00"),
+            "payer": lucia,
+            "status": "ACTIVE",
+            "entry_type": "MANUAL",
+            "transaction_type": "BALANCE",
+            "is_income": False,
+        },
+        {
+            "month": 9,
+            "day": 2,
+            "description": "Liquidación tras vacaciones",
+            "category": "OTHER",
+            "amount": Decimal("210.00"),
+            "payer": alex,
+            "status": "ACTIVE",
+            "entry_type": "MANUAL",
+            "transaction_type": "BALANCE",
+            "is_income": False,
+        },
+        {
+            "month": 7,
+            "day": 19,
+            "description": "Devolución fianza festival",
+            "category": "ENTERTAINMENT",
+            "amount": Decimal("90.00"),
+            "payer": alex,
+            "status": "ACTIVE",
+            "entry_type": "MANUAL",
+            "transaction_type": "INCOME",
+            "is_income": True,
+        },
+        {
+            "month": 8,
+            "day": 22,
+            "description": "Reserva duplicada hotel (borrada)",
+            "category": "TRAVEL",
+            "amount": Decimal("999.00"),
+            "payer": lucia,
+            "status": "DELETED",
+            "entry_type": "MANUAL",
+            "transaction_type": "NORMAL",
+            "is_income": False,
+        },
+    ]
+    draft_specs.extend(control_specs)
+
+    # Materialize sorted Expense objects with deterministic timestamps and UUIDs.
+    expenses_with_dt: list[tuple[datetime, int, dict[str, object]]] = []
+    for order_idx, spec in enumerate(draft_specs):
+        hour = rng.randint(9, 22)
+        minute = rng.randint(0, 59)
+        second = rng.randint(0, 59)
+        dt = datetime(
+            target_year,
+            int(spec["month"]),  # type: ignore[arg-type]
+            int(spec["day"]),  # type: ignore[arg-type]
+            hour,
+            minute,
+            second,
+        )
+        expenses_with_dt.append((dt, order_idx, spec))
+
+    expenses_with_dt.sort(key=lambda item: (item[0], item[1]))
+
+    expenses: list[Expense] = []
+    for seq_idx, (dt, _order_idx, spec) in enumerate(expenses_with_dt, start=1):
+        amount: Decimal = spec["amount"]  # type: ignore[assignment]
+        is_income: bool = bool(spec["is_income"])
+        raw_amount = amount if is_income else -amount
+        payer: Participant = spec["payer"]  # type: ignore[assignment]
+        deterministic_uuid = str(
+            uuid.UUID(int=rng.getrandbits(128), version=4)
+        )
+        created_dt = dt + timedelta(minutes=rng.randint(1, 45))
+
+        expenses.append(
+            Expense(
+                id=str(1000 + seq_idx),
+                uuid=deterministic_uuid,
+                description=str(spec["description"]),
+                amount=amount,
+                raw_amount=raw_amount,
+                currency="EUR",
+                date=dt,
+                created=created_dt,
+                payer_id=payer.id,
+                payer_name=payer.name,
+                status=str(spec["status"]),
+                entry_type=str(spec["entry_type"]),
+                transaction_type=str(spec["transaction_type"]),
+                category=str(spec["category"]),
+                category_custom=None,
+                allocations=_make_split_allocations(amount, alex.id, lucia.id),
+            )
+        )
+
+    return TricountData(
+        id="mock-tricount-piso-escapadas",
+        title="Piso y Escapadas",
+        currency="EUR",
+        emoji="✨",
+        participants=participants,
+        expenses=tuple(expenses),
+    )

@@ -1,0 +1,19 @@
+{
+  "exact": {
+    "compra mercadona": "mercadona",
+    "super mercadona": "mercadona",
+    "compra super": "supermercado",
+    "cafe manana": "cafe"
+  },
+  "contains": {
+    "mercadona": "mercadona",
+    "carrefour": "carrefour",
+    "lidl": "lidl",
+    "aldi": "aldi",
+    "uber eats": "comida a domicilio",
+    "glovo": "comida a domicilio",
+    "just eat": "comida a domicilio",
+    "netflix": "suscripciones",
+    "spotify": "suscripciones"
+  }
+}
