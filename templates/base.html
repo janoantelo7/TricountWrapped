@@ -3,43 +3,39 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#0E0E10" />
+  <meta name="theme-color" content="#141413" />
   <title>{{ report_title }}</title>
   <style>{{ inline_css | safe }}</style>
 </head>
 <body>
+  <!-- Hidden shared SVG definitions (offline tactile paper grain filter) -->
+  <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
+    <defs>
+      <filter id="editorial-grain" x="0%" y="0%" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" stitchTiles="stitch" />
+        <feColorMatrix type="saturate" values="0" />
+      </filter>
+    </defs>
+  </svg>
+
   <main class="app-backdrop">
     <section
       id="story-player"
-      class="story-frame"
+      class="story-frame is-light-slide"
+      data-active-slide="0"
       role="region"
       aria-roledescription="carrusel de historias"
       aria-label="Resumen Tricount Wrapped"
     >
-      <!-- Ambient slide background layer -->
-      <div class="story-bg" aria-hidden="true">
-        <div class="bg-orb bg-orb-a"></div>
-        <div class="bg-orb bg-orb-b"></div>
-        <div class="bg-sparkles">
-          <span class="sparkle s1"></span>
-          <span class="sparkle s2"></span>
-          <span class="sparkle s3"></span>
-          <span class="sparkle s4"></span>
-          <span class="sparkle s5"></span>
-          <span class="sparkle s6"></span>
-        </div>
-        <div class="bg-noise"></div>
-      </div>
+      <!-- Tactile print paper grain overlay -->
+      <div class="paper-grain-overlay" aria-hidden="true"></div>
 
-      <!-- Ephemeral confetti burst layer -->
-      <div id="burst-layer" class="burst-layer" aria-hidden="true"></div>
-
-      <!-- Top HUD: progress bars and subtle playback controls -->
+      <!-- Minimal editorial top HUD (adapts polarity between light & dark slides) -->
       <header class="story-header">
         <div id="progress-bars" class="progress-bars" role="tablist" aria-label="Progreso de historias"></div>
         <div class="header-meta-row">
           <div class="header-brand">
-            <span id="header-emoji" class="header-emoji" aria-hidden="true"></span>
+            <span class="header-dot" aria-hidden="true"></span>
             <span id="header-title" class="header-title"></span>
           </div>
           <div class="header-controls" data-interactive="true">
@@ -50,7 +46,7 @@
               aria-label="Historia anterior"
               title="Anterior (←)"
             >
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
                 <polyline points="15 18 9 12 15 6"></polyline>
               </svg>
             </button>
@@ -62,11 +58,11 @@
               aria-pressed="false"
               title="Pausar / Reanudar (Espacio)"
             >
-              <svg id="icon-pause" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
-                <rect x="6" y="5" width="4" height="14" rx="1.2"></rect>
-                <rect x="14" y="5" width="4" height="14" rx="1.2"></rect>
+              <svg id="icon-pause" viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="5" width="3.5" height="14"></rect>
+                <rect x="14.5" y="5" width="3.5" height="14"></rect>
               </svg>
-              <svg id="icon-play" class="is-hidden" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+              <svg id="icon-play" class="is-hidden" viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
                 <polygon points="7,5 19,12 7,19"></polygon>
               </svg>
             </button>
@@ -77,179 +73,442 @@
               aria-label="Siguiente historia"
               title="Siguiente (→)"
             >
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
                 <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
+            <button
+              id="btn-chapters"
+              type="button"
+              class="icon-btn"
+              aria-label="Índice de capítulos"
+              aria-expanded="false"
+              title="Capítulos"
+            >
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
+                <rect x="4" y="4" width="6.5" height="6.5"></rect>
+                <rect x="13.5" y="4" width="6.5" height="6.5"></rect>
+                <rect x="4" y="13.5" width="6.5" height="6.5"></rect>
+                <rect x="13.5" y="13.5" width="6.5" height="6.5"></rect>
               </svg>
             </button>
           </div>
         </div>
       </header>
 
-      <!-- Slide viewport -->
+      <!-- Editorial 2x2 Chapter Index Drawer -->
+      <div id="chapter-drawer" class="chapter-drawer is-hidden" data-interactive="true" role="dialog" aria-label="Índice de historias">
+        <div class="chapter-drawer-head">
+          <span class="chapter-drawer-kicker">ÍNDICE · 08 HISTORIAS</span>
+          <button id="btn-close-chapters" type="button" class="chapter-close-btn" aria-label="Cerrar índice">Cerrar ×</button>
+        </div>
+        <ol id="chapter-list" class="chapter-list"></ol>
+      </div>
+
+      <!-- Main 8-slide viewport -->
       <div id="slides-stage" class="slides-stage" aria-live="polite">
-        <!-- Slide 1: Cover -->
-        <article class="slide slide-cover" data-slide="0" aria-hidden="false">
+        <!-- ================================================================
+             SLIDE 1 (LIGHT PAPER): Editorial Cover with Warped Checkerboard
+             ================================================================ -->
+        <article class="slide slide-cover slide-theme-light" data-slide="0" aria-hidden="false">
+          <div class="slide-art" aria-hidden="true">
+            <!-- Top warped op-art checkerboard band -->
+            <svg class="art-checker-top" viewBox="0 0 390 48" preserveAspectRatio="none">
+              <path d="M0,0 L390,0 L390,28 Q292,42 195,24 Q98,8 0,30 Z" fill="none" />
+              <g fill="#141413">
+                <rect x="0" y="0" width="26" height="13" />
+                <rect x="52" y="0" width="28" height="12" />
+                <rect x="108" y="0" width="26" height="11" />
+                <rect x="162" y="0" width="28" height="13" />
+                <rect x="218" y="0" width="26" height="14" />
+                <rect x="272" y="0" width="28" height="13" />
+                <rect x="328" y="0" width="26" height="11" />
+                <rect x="380" y="0" width="10" height="12" />
+
+                <rect x="26" y="13" width="26" height="13" transform="skewX(-8)" />
+                <rect x="80" y="12" width="28" height="13" transform="skewX(-8)" />
+                <rect x="134" y="11" width="28" height="14" transform="skewX(-8)" />
+                <rect x="190" y="13" width="28" height="14" transform="skewX(-8)" />
+                <rect x="244" y="14" width="28" height="13" transform="skewX(-8)" />
+                <rect x="300" y="13" width="28" height="12" transform="skewX(-8)" />
+                <rect x="354" y="11" width="28" height="13" transform="skewX(-8)" />
+              </g>
+            </svg>
+
+            <!-- Sweeping 1px continuous hand-drawn ink line & loop -->
+            <svg class="art-cover-thread" viewBox="0 0 390 760" preserveAspectRatio="none">
+              <path
+                class="ink-draw-path"
+                d="M -20 130 C 75 95, 130 220, 235 190 C 310 168, 345 105, 312 108 C 276 111, 280 200, 398 250 M -18 595 C 95 628, 175 510, 278 545 C 332 564, 340 618, 304 622 C 268 626, 286 540, 410 515"
+                fill="none"
+                stroke="#141413"
+                stroke-width="1.25"
+                opacity="0.55"
+              />
+            </svg>
+
+            <!-- Bottom warped checkerboard band -->
+            <svg class="art-checker-bottom" viewBox="0 0 390 42" preserveAspectRatio="none">
+              <g fill="#141413">
+                <rect x="14" y="12" width="28" height="14" transform="skewX(9)" />
+                <rect x="70" y="10" width="28" height="14" transform="skewX(9)" />
+                <rect x="126" y="12" width="28" height="14" transform="skewX(9)" />
+                <rect x="182" y="14" width="28" height="13" transform="skewX(9)" />
+                <rect x="238" y="12" width="28" height="14" transform="skewX(9)" />
+                <rect x="294" y="10" width="28" height="14" transform="skewX(9)" />
+                <rect x="350" y="12" width="28" height="14" transform="skewX(9)" />
+
+                <rect x="0" y="26" width="26" height="16" />
+                <rect x="54" y="26" width="28" height="16" />
+                <rect x="110" y="26" width="28" height="16" />
+                <rect x="166" y="26" width="28" height="16" />
+                <rect x="222" y="26" width="28" height="16" />
+                <rect x="278" y="26" width="28" height="16" />
+                <rect x="334" y="26" width="28" height="16" />
+              </g>
+            </svg>
+          </div>
+
           <div class="slide-inner cover-layout">
-            <div class="cover-badge anim-drop" style="--delay: 60ms;" id="s1-period"></div>
-            <div class="cover-hero">
-              <div class="cover-emoji anim-emoji-pop" style="--delay: 160ms;" id="s1-emoji" aria-hidden="true"></div>
-              <h1 class="cover-title anim-title-rise" style="--delay: 260ms;" id="s1-title"></h1>
-              <div class="cover-participants anim-rise" style="--delay: 360ms;" id="s1-participants"></div>
+            <div class="cover-issue-row anim-fade-up" style="--delay: 50ms;">
+              <span class="issue-stamp" id="s1-period">TRICOUNT WRAPPED</span>
+              <span class="issue-code">EDICIÓN PAREJA</span>
             </div>
-            <p class="cover-subtitle anim-rise" style="--delay: 480ms;" id="s1-subtitle">
-              Vuestro año en tickets, cafés compartidos y cuentas claras.
-            </p>
-            <div class="cover-cta-hint anim-pop" style="--delay: 620ms;">
-              <span>Empezar vuestro viaje</span>
-              <span class="arrow-pulse" aria-hidden="true">→</span>
+
+            <div class="cover-centerpiece">
+              <div class="cover-year tabular-nums anim-year-stamp" style="--delay: 120ms;" id="s1-year">2026</div>
+              <h1 class="cover-title anim-fade-up" style="--delay: 240ms;" id="s1-title"></h1>
+              <div class="cover-participants anim-fade-up" style="--delay: 340ms;" id="s1-participants"></div>
+            </div>
+
+            <div class="cover-bottom anim-fade-up" style="--delay: 440ms;">
+              <p class="cover-subtitle" id="s1-subtitle">
+                Vuestro año en tickets, cafés compartidos y cuentas claras.
+              </p>
+              <div class="cover-cue">
+                <span>TOCA PARA ABRIR</span>
+                <span class="cue-arrow" aria-hidden="true">→</span>
+              </div>
             </div>
           </div>
         </article>
 
-        <!-- Slide 2: Big Total -->
-        <article class="slide slide-total" data-slide="1" aria-hidden="true">
+        <!-- ================================================================
+             SLIDE 2 (DARK INK): The Grand Total with Concentric Corner Arcs
+             ================================================================ -->
+        <article class="slide slide-total slide-theme-dark" data-slide="1" aria-hidden="true">
+          <div class="slide-art" aria-hidden="true">
+            <!-- Top-right striped concentric corner arcs -->
+            <svg class="art-arcs-tr" viewBox="0 0 260 260">
+              <g fill="none" transform="translate(260,0)">
+                <circle r="218" stroke="#EFECE4" stroke-width="11" opacity="0.14" />
+                <circle r="192" stroke="#EFECE4" stroke-width="11" opacity="0.22" />
+                <circle r="166" stroke="#8585E8" stroke-width="13" opacity="0.95" />
+                <circle r="140" stroke="#EFECE4" stroke-width="11" opacity="0.22" />
+                <circle r="114" stroke="#EFECE4" stroke-width="10" opacity="0.14" />
+                <circle r="88" stroke="#EFECE4" stroke-width="9" opacity="0.10" />
+              </g>
+            </svg>
+            <!-- Bottom-left striped concentric corner arcs -->
+            <svg class="art-arcs-bl" viewBox="0 0 240 240">
+              <g fill="none" transform="translate(0,240)">
+                <circle r="190" stroke="#EFECE4" stroke-width="9" opacity="0.12" />
+                <circle r="166" stroke="#EFECE4" stroke-width="9" opacity="0.18" />
+                <circle r="142" stroke="#8585E8" stroke-width="10" opacity="0.72" />
+                <circle r="118" stroke="#EFECE4" stroke-width="9" opacity="0.18" />
+                <circle r="94" stroke="#EFECE4" stroke-width="8" opacity="0.10" />
+              </g>
+            </svg>
+          </div>
+
           <div class="slide-inner total-layout">
-            <span class="slide-kicker anim-slide-l" style="--delay: 40ms;">Entre los dos movisteis</span>
-            <div class="giant-counter-wrap anim-elastic" style="--delay: 140ms;">
+            <span class="slide-kicker kicker-periwinkle anim-fade-up" style="--delay: 40ms;">02 / ENTRE LOS DOS</span>
+            <p class="total-lead anim-fade-up" style="--delay: 110ms;">Este año movisteis juntos</p>
+
+            <div class="giant-counter-block anim-scale-snap" style="--delay: 180ms;">
               <div class="giant-counter tabular-nums" id="s2-counter">0,00 €</div>
             </div>
-            <div class="stat-pills-row">
-              <div class="stat-pill anim-rise" style="--delay: 300ms;">
-                <span class="stat-pill-label">Gastos</span>
-                <strong class="stat-pill-value tabular-nums" id="s2-count">0</strong>
+
+            <div class="ledger-pair anim-fade-up" style="--delay: 340ms;">
+              <div class="ledger-cell">
+                <span class="ledger-label">GASTOS REGISTRADOS</span>
+                <strong class="ledger-value tabular-nums" id="s2-count">0</strong>
               </div>
-              <div class="stat-pill anim-rise" style="--delay: 400ms;">
-                <span class="stat-pill-label">Ticket medio</span>
-                <strong class="stat-pill-value tabular-nums" id="s2-avg">0,00 €</strong>
+              <div class="ledger-cell">
+                <span class="ledger-label">TICKET MEDIO</span>
+                <strong class="ledger-value tabular-nums" id="s2-avg">0,00 €</strong>
               </div>
             </div>
-            <div class="fun-pill anim-pop" style="--delay: 540ms;" id="s2-fun-pill"></div>
+
+            <div class="editorial-footnote anim-fade-up" style="--delay: 480ms;">
+              <span class="footnote-mark" aria-hidden="true">*</span>
+              <p class="footnote-text" id="s2-fun-pill"></p>
+            </div>
           </div>
         </article>
 
-        <!-- Slide 3: Rivalry -->
-        <article class="slide slide-rivalry" data-slide="2" aria-hidden="true">
-          <div class="slide-inner rivalry-layout">
-            <span class="slide-kicker anim-slide-l" style="--delay: 40ms;">El gran duelo</span>
-            <h2 class="slide-heading anim-title-rise" style="--delay: 120ms;">¿Quién pasa más la tarjeta?</h2>
+        <!-- ================================================================
+             SLIDE 3 (LIGHT PAPER): The Balance / Who's Treating?
+             ================================================================ -->
+        <article class="slide slide-rivalry slide-theme-light" data-slide="2" aria-hidden="true">
+          <div class="slide-art" aria-hidden="true">
+            <svg class="art-rivalry-lines" viewBox="0 0 390 760" preserveAspectRatio="none">
+              <path
+                class="ink-draw-path"
+                d="M -15 92 C 110 70, 210 148, 320 112 C 355 100, 380 86, 405 94"
+                fill="none"
+                stroke="#141413"
+                stroke-width="1.15"
+                opacity="0.32"
+              />
+              <!-- Print registration crosshairs -->
+              <g stroke="#141413" stroke-width="1" opacity="0.35">
+                <line x1="354" y1="68" x2="368" y2="68" />
+                <line x1="361" y1="61" x2="361" y2="75" />
+                <line x1="22" y1="716" x2="36" y2="716" />
+                <line x1="29" y1="709" x2="29" y2="723" />
+              </g>
+            </svg>
+          </div>
 
-            <!-- Suspense state shown briefly before spring reveal -->
+          <div class="slide-inner rivalry-layout">
+            <div class="slide-head-block">
+              <span class="slide-kicker kicker-ink anim-fade-up" style="--delay: 40ms;">03 / EL GRAN DUELO</span>
+              <h2 class="slide-heading anim-fade-up" style="--delay: 110ms;">¿Quién pasa más la tarjeta?</h2>
+            </div>
+
+            <!-- Suspense proof card before reveal -->
             <div id="s3-suspense" class="rivalry-suspense" aria-hidden="false">
-              <div class="suspense-card anim-elastic" style="--delay: 180ms;">
-                <div class="suspense-icon" aria-hidden="true">💳</div>
-                <div class="suspense-dots" aria-hidden="true">
+              <div class="proof-suspense-card anim-scale-snap" style="--delay: 160ms;">
+                <span class="proof-tag">CUADRANDO CUENTAS</span>
+                <div class="printer-dots" aria-hidden="true">
                   <span></span><span></span><span></span>
                 </div>
-                <p class="suspense-text">Revisando cada ticket y cada ronda…</p>
+                <p class="proof-copy">Repasando cada ronda y cada compra del súper…</p>
               </div>
             </div>
 
             <!-- Revealed comparison -->
             <div id="s3-reveal" class="rivalry-reveal" aria-hidden="true">
               <div id="s3-payers" class="payers-stack"></div>
-              <div class="tagline-box" id="s3-tagline"></div>
+              <p class="rivalry-verdict" id="s3-tagline"></p>
             </div>
           </div>
         </article>
 
-        <!-- Slide 4: Monthly Rhythm -->
-        <article class="slide slide-monthly" data-slide="3" aria-hidden="true">
-          <div class="slide-inner monthly-layout">
-            <span class="slide-kicker anim-slide-l" style="--delay: 40ms;">Ritmo del año</span>
-            <h2 class="slide-heading anim-title-rise" style="--delay: 120ms;">Mes a mes</h2>
-            <div id="s4-chart-wrap" class="svg-chart-card anim-rise" style="--delay: 200ms;" data-interactive="true">
-              <div class="chart-tooltip" id="s4-tooltip">Pulsa un mes para cotillear</div>
-              <div id="s4-svg-host" class="svg-host"></div>
+        <!-- ================================================================
+             SLIDE 4 (DARK INK): The Biggest Splurge over Warped Stripes
+             ================================================================ -->
+        <article class="slide slide-epic slide-theme-dark" data-slide="3" aria-hidden="true">
+          <div class="slide-art" aria-hidden="true">
+            <!-- Warped vertical black & paper stripes behind the highlight card -->
+            <svg class="art-warped-stripes" viewBox="0 0 390 420" preserveAspectRatio="none">
+              <g fill="#EAE5D9" opacity="0.16">
+                <path d="M 10,0 C 22,120 -6,260 12,420 L 32,420 C 14,260 42,120 30,0 Z" />
+                <path d="M 52,0 C 66,130 34,270 54,420 L 76,420 C 56,270 88,130 74,0 Z" />
+                <path d="M 96,0 C 114,140 76,275 98,420 L 122,420 C 100,275 138,140 120,0 Z" />
+                <path d="M 142,0 C 162,135 122,265 144,420 L 170,420 C 148,265 188,135 168,0 Z" />
+                <path d="M 192,0 C 210,145 174,275 194,420 L 220,420 C 200,275 236,145 218,0 Z" />
+                <path d="M 242,0 C 260,130 226,270 246,420 L 270,420 C 250,270 284,130 266,0 Z" />
+                <path d="M 290,0 C 308,138 274,268 292,420 L 316,420 C 298,268 332,138 314,0 Z" />
+                <path d="M 336,0 C 352,130 322,265 340,420 L 364,420 C 346,265 376,130 360,0 Z" />
+              </g>
+            </svg>
+          </div>
+
+          <div class="slide-inner epic-layout">
+            <div class="slide-head-block">
+              <span class="slide-kicker kicker-vermilion anim-fade-up" style="--delay: 40ms;">04 / EL GRAN CAPRICHO</span>
+              <h2 class="slide-heading anim-fade-up" style="--delay: 110ms;">El ticket que hizo temblar la cuenta</h2>
             </div>
-            <div class="monthly-callouts">
-              <div class="callout-card callout-peak anim-slide-l" style="--delay: 560ms;">
-                <span class="callout-tag">Mes récord</span>
-                <strong class="callout-month" id="s4-peak-label"></strong>
-                <span class="callout-amount tabular-nums" id="s4-peak-value"></span>
+
+            <!-- Suspense state -->
+            <div id="s4-suspense" class="rivalry-suspense epic-suspense" aria-hidden="false">
+              <div class="proof-suspense-card proof-suspense-dark anim-scale-snap" style="--delay: 160ms;">
+                <span class="proof-tag">BUSCANDO EL #01</span>
+                <div class="printer-dots printer-dots-light" aria-hidden="true">
+                  <span></span><span></span><span></span>
+                </div>
+                <p class="proof-copy">¿Dónde voló la cartera este año?</p>
               </div>
-              <div class="callout-card callout-quiet anim-slide-r" style="--delay: 640ms;">
-                <span class="callout-tag">Mes más zen</span>
-                <strong class="callout-month" id="s4-quiet-label"></strong>
-                <span class="callout-amount tabular-nums" id="s4-quiet-value"></span>
-              </div>
+            </div>
+
+            <!-- Revealed framed highlight card + runner-up index -->
+            <div id="s4-reveal" class="epic-reveal" aria-hidden="true">
+              <div id="s4-hero-card" class="epic-hero-card"></div>
+              <ol id="s4-runners" class="epic-runners"></ol>
             </div>
           </div>
         </article>
 
-        <!-- Slide 5: Classics -->
-        <article class="slide slide-classics" data-slide="4" aria-hidden="true">
+        <!-- ================================================================
+             SLIDE 5 (LIGHT PAPER): The Most Ridiculous Expense + Polka Dots
+             ================================================================ -->
+        <article class="slide slide-micro slide-theme-light" data-slide="4" aria-hidden="true">
+          <div class="slide-art" aria-hidden="true">
+            <!-- Oversized matte black polka dots cascading across corners -->
+            <svg class="art-polka-light" viewBox="0 0 390 760" preserveAspectRatio="xMidYMid slice">
+              <g fill="#141413">
+                <circle cx="332" cy="56" r="34" />
+                <circle cx="394" cy="116" r="34" />
+                <circle cx="268" cy="108" r="24" />
+                <circle cx="344" cy="176" r="26" />
+                <circle cx="398" cy="232" r="22" />
+
+                <circle cx="16" cy="642" r="38" />
+                <circle cx="88" cy="708" r="34" />
+                <circle cx="12" cy="558" r="22" />
+                <circle cx="82" cy="618" r="20" />
+                <circle cx="164" cy="738" r="28" />
+              </g>
+            </svg>
+          </div>
+
+          <div class="slide-inner micro-layout">
+            <span class="slide-kicker kicker-ink anim-fade-up" style="--delay: 40ms;">05 / EL MICRO-GASTO</span>
+            <h2 class="slide-heading anim-fade-up" style="--delay: 100ms;">Ni un céntimo sin apuntar</h2>
+
+            <div class="micro-stage anim-scale-snap" style="--delay: 200ms;">
+              <div class="micro-price-wrap">
+                <span class="micro-price tabular-nums" id="s5-micro-amount">0,00 €</span>
+                <!-- Hand-drawn organic vermilion pen circle around the tiny price -->
+                <svg class="micro-hand-circle" viewBox="0 0 280 120" preserveAspectRatio="none" aria-hidden="true">
+                  <path
+                    class="hand-circle-path"
+                    d="M 24 62 C 16 24, 92 8, 166 13 C 236 18, 272 44, 260 76 C 248 108, 178 114, 102 108 C 44 103, 10 82, 28 46 C 36 30, 56 20, 82 16"
+                    fill="none"
+                    stroke="#DF3B19"
+                    stroke-width="3.2"
+                    stroke-linecap="round"
+                  />
+                </svg>
+              </div>
+
+              <div class="micro-cutout anim-fade-up" style="--delay: 360ms;" id="s5-micro-desc"></div>
+              <p class="micro-punchline anim-fade-up" style="--delay: 460ms;">
+                «La confianza ante todo.»
+              </p>
+              <span class="micro-meta anim-fade-up" style="--delay: 540ms;" id="s5-micro-meta"></span>
+            </div>
+          </div>
+        </article>
+
+        <!-- ================================================================
+             SLIDE 6 (DARK INK): Your Temple / Top 5 Zine Cutout Labels
+             ================================================================ -->
+        <article class="slide slide-classics slide-theme-dark" data-slide="5" aria-hidden="true">
+          <div class="slide-art" aria-hidden="true">
+            <!-- Oversized cascading dots in muted warm charcoal/cream -->
+            <svg class="art-polka-dark" viewBox="0 0 390 760" preserveAspectRatio="xMidYMid slice">
+              <g fill="#EFECE4" opacity="0.075">
+                <circle cx="344" cy="94" r="36" />
+                <circle cx="282" cy="162" r="28" />
+                <circle cx="364" cy="222" r="24" />
+                <circle cx="38" cy="590" r="38" />
+                <circle cx="114" cy="660" r="30" />
+                <circle cx="34" cy="706" r="26" />
+                <circle cx="328" cy="672" r="34" />
+              </g>
+            </svg>
+          </div>
+
           <div class="slide-inner classics-layout">
-            <span class="slide-kicker anim-slide-l" style="--delay: 40ms;">Vuestros clásicos</span>
-            <h2 class="slide-heading anim-title-rise" style="--delay: 120ms;">Los fijos de la casa</h2>
+            <div class="slide-head-block">
+              <span class="slide-kicker kicker-olive anim-fade-up" style="--delay: 40ms;">06 / VUESTRO TEMPLO</span>
+              <h2 class="slide-heading anim-fade-up" style="--delay: 110ms;">Los fijos de la casa</h2>
+            </div>
 
-            <div class="segmented-toggle anim-pop" style="--delay: 200ms;" role="tablist" aria-label="Ordenar clásicos" data-interactive="true">
+            <div class="zine-tabs anim-fade-up" style="--delay: 190ms;" role="tablist" aria-label="Ordenar clásicos" data-interactive="true">
               <button
                 type="button"
-                class="toggle-btn is-active"
-                id="s5-tab-freq"
+                class="zine-tab is-active"
+                id="s6-tab-freq"
                 data-mode="frequency"
                 role="tab"
                 aria-selected="true"
               >
-                Por veces
+                POR VECES
               </button>
               <button
                 type="button"
-                class="toggle-btn"
-                id="s5-tab-amount"
+                class="zine-tab"
+                id="s6-tab-amount"
                 data-mode="amount"
                 role="tab"
                 aria-selected="false"
               >
-                Por gasto
+                POR GASTO
               </button>
             </div>
 
-            <ol id="s5-list" class="classics-list"></ol>
+            <ol id="s6-list" class="zine-list"></ol>
+            <p class="zine-footnote anim-fade-up" style="--delay: 520ms;" id="s6-footnote"></p>
           </div>
         </article>
 
-        <!-- Slide 6: Epic Expenses + Smallest -->
-        <article class="slide slide-epic" data-slide="5" aria-hidden="true">
-          <div class="slide-inner epic-layout">
-            <span class="slide-kicker anim-slide-l" style="--delay: 40ms;">Podio histórico</span>
-            <h2 class="slide-heading anim-title-rise" style="--delay: 120ms;">Top 3 gastos épicos</h2>
-
-            <!-- Suspense state shown briefly before podium reveal -->
-            <div id="s6-suspense" class="rivalry-suspense epic-suspense" aria-hidden="false">
-              <div class="suspense-card anim-elastic" style="--delay: 180ms;">
-                <div class="suspense-icon" aria-hidden="true">💸</div>
-                <div class="suspense-dots" aria-hidden="true">
-                  <span></span><span></span><span></span>
-                </div>
-                <p class="suspense-text">¿Dónde voló la cartera este año?</p>
-              </div>
-            </div>
-
-            <!-- Revealed podium -->
-            <div id="s6-reveal" class="epic-reveal" aria-hidden="true">
-              <ol id="s6-list" class="epic-list"></ol>
-              <div id="s6-smallest" class="smallest-nod"></div>
-            </div>
+        <!-- ================================================================
+             SLIDE 7 (LIGHT PAPER): Peak Month, Monthly Chart, Habits & Streak
+             ================================================================ -->
+        <article class="slide slide-rhythm slide-theme-light" data-slide="6" aria-hidden="true">
+          <div class="slide-art" aria-hidden="true">
+            <!-- Corner concentric striped rings + 1px continuous loop -->
+            <svg class="art-rhythm-corner" viewBox="0 0 220 220">
+              <g fill="none" transform="translate(220,0)">
+                <circle r="154" stroke="#141413" stroke-width="6" opacity="0.10" />
+                <circle r="134" stroke="#DF3B19" stroke-width="6" opacity="0.82" />
+                <circle r="114" stroke="#141413" stroke-width="6" opacity="0.14" />
+                <circle r="94" stroke="#141413" stroke-width="5" opacity="0.09" />
+              </g>
+            </svg>
+            <svg class="art-rhythm-loop" viewBox="0 0 390 120" preserveAspectRatio="none">
+              <path
+                class="ink-draw-path"
+                d="M -10 86 C 90 112, 185 36, 286 68 C 330 82, 344 108, 314 104 C 284 100, 304 42, 404 48"
+                fill="none"
+                stroke="#141413"
+                stroke-width="1.1"
+                opacity="0.34"
+              />
+            </svg>
           </div>
-        </article>
 
-        <!-- Slide 7: Habits & Streak -->
-        <article class="slide slide-habits" data-slide="6" aria-hidden="true">
-          <div class="slide-inner habits-layout">
-            <span class="slide-kicker anim-slide-l" style="--delay: 40ms;">Vuestros hábitos</span>
-            <h2 class="slide-heading anim-title-rise" style="--delay: 120ms;" id="s7-heading">El día favorito</h2>
+          <div class="slide-inner rhythm-layout">
+            <div class="slide-head-block">
+              <span class="slide-kicker kicker-vermilion anim-fade-up" style="--delay: 40ms;">07 / RITMO DEL AÑO</span>
+              <h2 class="slide-heading anim-fade-up" style="--delay: 110ms;" id="s7-heading">Mes a mes</h2>
+            </div>
 
-            <div class="svg-chart-card habits-chart-card anim-rise" style="--delay: 200ms;">
+            <div id="s7-chart-wrap" class="editorial-chart-box anim-fade-up" style="--delay: 190ms;" data-interactive="true">
+              <div class="chart-readout" id="s7-tooltip">PULSA UN MES PARA VER EL DETALLE</div>
               <div id="s7-svg-host" class="svg-host"></div>
             </div>
 
-            <div id="s7-streak" class="streak-card anim-rise" style="--delay: 640ms;"></div>
+            <div class="rhythm-ledger anim-fade-up" style="--delay: 440ms;">
+              <div class="rhythm-cell" id="s7-streak-cell"></div>
+              <div class="rhythm-cell" id="s7-weekday-cell"></div>
+            </div>
+
+            <p class="rhythm-quiet-note anim-fade-up" style="--delay: 540ms;" id="s7-quiet-note"></p>
           </div>
         </article>
 
-        <!-- Slide 8: Thermal Receipt Summary & PNG Export -->
-        <article class="slide slide-summary" data-slide="7" aria-hidden="true">
+        <!-- ================================================================
+             SLIDE 8 (DARK INK): Thermal Receipt & Retro Archetype Seal
+             ================================================================ -->
+        <article class="slide slide-summary slide-theme-dark" data-slide="7" aria-hidden="true">
+          <div class="slide-art" aria-hidden="true">
+            <!-- Thin concentric vinyl/radar rings radiating behind the receipt -->
+            <svg class="art-radar-rings" viewBox="0 0 390 760" preserveAspectRatio="xMidYMid slice">
+              <g fill="none" stroke="#EFECE4" stroke-width="1">
+                <circle cx="195" cy="340" r="158" opacity="0.10" />
+                <circle cx="195" cy="340" r="192" opacity="0.14" />
+                <circle cx="195" cy="340" r="226" opacity="0.10" />
+                <circle cx="195" cy="340" r="260" opacity="0.08" />
+                <circle cx="195" cy="340" r="294" opacity="0.06" />
+              </g>
+            </svg>
+          </div>
+
           <div class="slide-inner summary-layout">
             <div class="receipt-scroll-wrap">
               <div class="thermal-receipt receipt-print-target" id="s8-receipt">
@@ -264,10 +523,32 @@
 
                   <div class="receipt-divider"></div>
 
-                  <div class="receipt-archetype anim-stamp" style="--delay: 440ms;">
-                    <span class="archetype-kicker">VUESTRO ARQUETIPO</span>
-                    <strong class="archetype-title" id="s8-archetype-title"></strong>
-                    <p class="archetype-subtitle" id="s8-archetype-subtitle"></p>
+                  <!-- Circular retro rubber-stamp archetype badge with concentric rings -->
+                  <div class="receipt-archetype-row anim-stamp" style="--delay: 360ms;">
+                    <div class="archetype-seal" aria-hidden="true">
+                      <svg viewBox="0 0 100 100" width="80" height="80">
+                        <defs>
+                          <path id="seal-top-arc" d="M 18,50 A 32,32 0 1,1 82,50" />
+                          <path id="seal-bot-arc" d="M 82,50 A 32,32 0 1,1 18,50" />
+                        </defs>
+                        <circle cx="50" cy="50" r="46" fill="none" stroke="#C83517" stroke-width="1.8" />
+                        <circle cx="50" cy="50" r="42" fill="none" stroke="#C83517" stroke-width="0.8" stroke-dasharray="2.5 2.5" />
+                        <circle cx="50" cy="50" r="24" fill="none" stroke="#C83517" stroke-width="1.2" />
+                        <circle cx="50" cy="50" r="18" fill="none" stroke="#C83517" stroke-width="0.7" opacity="0.6" />
+                        <path d="M50 44 C47 39.5, 39.5 40.5, 39.5 46.5 C39.5 52, 50 58.5, 50 58.5 C50 58.5, 60.5 52, 60.5 46.5 C60.5 40.5, 53 39.5, 50 44 Z" fill="#C83517" />
+                        <text font-size="7.4" font-weight="700" font-family="Courier, monospace" fill="#C83517" letter-spacing="1.6">
+                          <textPath href="#seal-top-arc" startOffset="50%" text-anchor="middle">• PAREJA OFICIAL •</textPath>
+                        </text>
+                        <text font-size="7.2" font-weight="700" font-family="Courier, monospace" fill="#C83517" letter-spacing="1.5">
+                          <textPath href="#seal-bot-arc" startOffset="50%" text-anchor="middle">CUENTAS CLARAS</textPath>
+                        </text>
+                      </svg>
+                    </div>
+                    <div class="archetype-copy">
+                      <span class="archetype-kicker">VUESTRO ARQUETIPO</span>
+                      <strong class="archetype-title" id="s8-archetype-title"></strong>
+                      <p class="archetype-subtitle" id="s8-archetype-subtitle"></p>
+                    </div>
                   </div>
 
                   <div class="receipt-divider"></div>
@@ -291,16 +572,16 @@
         </article>
       </div>
 
-      <!-- Bottom HUD: visible only on slide 8 for PNG export and replay -->
+      <!-- Bottom HUD: High-contrast pill CTA on Slide 8 -->
       <footer id="story-footer" class="story-footer is-hidden">
         <div id="footer-download-wrap" class="footer-download-wrap is-hidden" data-interactive="true">
           <button type="button" id="btn-download-png" class="download-btn">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+              <path d="M21 15v4H3v-4"></path>
               <polyline points="7 10 12 15 17 10"></polyline>
               <line x1="12" y1="15" x2="12" y2="3"></line>
             </svg>
-            <span id="btn-download-label">Descargar tarjeta PNG</span>
+            <span id="btn-download-label">Guardar ticket PNG</span>
           </button>
           <button type="button" id="btn-replay" class="replay-btn" title="Volver al principio">
             Repetir
