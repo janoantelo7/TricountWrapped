@@ -22,3 +22,8 @@
 ## Privacy & Sensitive Data
 - Never commit, print, or paste private financial data from `data/`, `output/`, or `aliases.json` (all must remain in `.gitignore`).
 - When validating raw Tricount payloads, use the anonymized schema inspector (`uv run src/fetch_tricount.py --inspect-only`) rather than dumping raw descriptions, participant names, or exact amounts.
+
+## Git & Version Control
+- Create a focused local Git commit (with a concise English commit message) whenever substantial changes to the project are completed (e.g., new features, bug fixes, refactors, or skill/configuration updates).
+- Before committing, check `git status` to ensure no private data (`data/`, `output/`, `aliases.json`) is staged, and run the test suite (`uv run python -m unittest`) when code changes are involved.
+- Do not push to a remote repository unless the user explicitly asks.
