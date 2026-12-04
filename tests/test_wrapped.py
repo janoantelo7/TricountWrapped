@@ -16,6 +16,7 @@ from pathlib import Path
 from src import __version__, get_project_version
 from src.analytics import (
     EmptyPeriodError,
+    _build_monthly,
     apply_aliases,
     build_wrapped_report,
     format_currency,
@@ -667,6 +668,314 @@ class TestAnalytics(unittest.TestCase):
         self.assertIn("2025", message)
         self.assertIn("2026", message)
 
+    def test_build_wrapped_report_all_time_multi_year_separates_same_month(self) -> None:
+        """Verify year='all' across multiple years keeps same-month buckets separate with exact Decimal totals."""
+        participants = (
+            Participant(id="p1", name="Alex"),
+            Participant(id="p2", name="Lucía"),
+        )
+        expenses = (
+            _make_expense(
+                exp_id="1",
+                description="Compra enero 2024 A",
+                raw_amount="-100.10",
+                date_str="2024-01-10 12:00:00",
+                payer_id="p1",
+                payer_name="Alex",
+                category="GROCERIES",
+            ),
+            _make_expense(
+                exp_id="2",
+                description="Compra enero 2024 B",
+                raw_amount="-0.20",
+                date_str="2024-01-22 18:30:00",
+                payer_id="p2",
+                payer_name="Lucía",
+                category="FOOD",
+            ),
+            _make_expense(
+                exp_id="3",
+                description="Hotel verano 2024",
+                raw_amount="-180.00",
+                date_str="2024-08-14 10:00:00",
+                payer_id="p2",
+                payer_name="Lucía",
+                category="TRAVEL",
+            ),
+            _make_expense(
+                exp_id="4",
+                description="Cena enero 2025",
+                raw_amount="-120.00",
+                date_str="2025-01-15 21:00:00",
+                payer_id="p1",
+                payer_name="Alex",
+                category="FOOD",
+            ),
+            # Excluded entries in other years/months must not affect buckets or date span.
+            _make_expense(
+                exp_id="5",
+                description="Reembolso 2023",
+                raw_amount="500.00",
+                date_str="2023-05-01 10:00:00",
+                payer_id="p1",
+                payer_name="Alex",
+                transaction_type="BALANCE",
+            ),
+            _make_expense(
+                exp_id="6",
+                description="Ingreso enero 2025",
+                raw_amount="40.00",
+                date_str="2025-01-18 10:00:00",
+                payer_id="p2",
+                payer_name="Lucía",
+                transaction_type="INCOME",
+            ),
+            _make_expense(
+                exp_id="7",
+                description="Borrado 2026",
+                raw_amount="-999.00",
+                date_str="2026-03-01 10:00:00",
+                payer_id="p1",
+                payer_name="Alex",
+                status="DELETED",
+            ),
+        )
+        data = TricountData(
+            id="t-multi",
+            title="Histórico Pareja",
+            currency="EUR",
+            emoji="✨",
+            participants=participants,
+            expenses=expenses,
+        )
+
+        report = build_wrapped_report(data, year="all")
+        payload = report.to_dict()
+
+        self.assertTrue(payload["meta"]["is_all_time"])
+        self.assertIsNone(payload["meta"]["year"])
+        self.assertTrue(report.monthly.is_multi_year)
+        self.assertTrue(payload["monthly"]["is_multi_year"])
+
+        months = report.monthly.months
+        self.assertEqual(len(months), 13)
+        self.assertEqual(
+            [m.key for m in months],
+            [
+                "2024-01",
+                "2024-02",
+                "2024-03",
+                "2024-04",
+                "2024-05",
+                "2024-06",
+                "2024-07",
+                "2024-08",
+                "2024-09",
+                "2024-10",
+                "2024-11",
+                "2024-12",
+                "2025-01",
+            ],
+        )
+
+        by_key = {m.key: m for m in months}
+        self.assertEqual(by_key["2024-01"].year, 2024)
+        self.assertEqual(by_key["2024-01"].month, 1)
+        self.assertEqual(by_key["2024-01"].total, Decimal("100.30"))
+        self.assertEqual(by_key["2024-01"].total_formatted, "100,30 €")
+        self.assertEqual(by_key["2024-01"].count, 2)
+        self.assertEqual(by_key["2024-01"].label, "Enero 2024")
+        self.assertEqual(by_key["2024-01"].short_label, "Ene 24")
+
+        self.assertEqual(by_key["2025-01"].year, 2025)
+        self.assertEqual(by_key["2025-01"].month, 1)
+        self.assertEqual(by_key["2025-01"].total, Decimal("120.00"))
+        self.assertEqual(by_key["2025-01"].total_formatted, "120,00 €")
+        self.assertEqual(by_key["2025-01"].count, 1)
+        self.assertEqual(by_key["2025-01"].label, "Enero 2025")
+        self.assertEqual(by_key["2025-01"].short_label, "Ene 25")
+
+        # August 2024 (180.00) must beat separated Januaries (100.30 and 120.00).
+        self.assertEqual(report.monthly.peak_month.key, "2024-08")
+        self.assertEqual(report.monthly.peak_month.label, "Agosto 2024")
+        self.assertEqual(report.monthly.quietest_month.key, "2024-02")
+        self.assertEqual(report.monthly.quietest_month.count, 0)
+        self.assertEqual(report.monthly.quietest_month.total, Decimal("0.00"))
+        self.assertIsNotNone(report.monthly.quietest_active_month)
+        assert report.monthly.quietest_active_month is not None
+        self.assertEqual(report.monthly.quietest_active_month.key, "2024-01")
+
+        # Totals and counts across all buckets must match report totals exactly.
+        self.assertEqual(
+            sum((m.total for m in months), Decimal("0.00")),
+            report.totals.total_spent,
+        )
+        self.assertEqual(sum(m.count for m in months), report.totals.expense_count)
+
+        # Slide 8 receipt highlight must disambiguate the year.
+        peak_highlight = next(
+            h for h in payload["summary"]["highlights"] if h["label"] == "Mes récord"
+        )
+        self.assertEqual(peak_highlight["value"], "Agosto 2024 (180,00 €)")
+
+    def test_build_wrapped_report_all_time_cross_year_boundary_uses_date_not_created(self) -> None:
+        """Verify Dec->Jan cross-year span uses Expense.date (never created) with no outer zero padding."""
+        data = TricountData(
+            id="t-boundary",
+            title="Fin de año",
+            currency="EUR",
+            emoji="🎆",
+            participants=(Participant(id="p1", name="Alex"),),
+            expenses=(
+                _make_expense(
+                    exp_id="1",
+                    description="Uvas Nochevieja",
+                    raw_amount="-35.00",
+                    date_str="2024-12-31 23:30:00",
+                    created_str="2025-01-03 10:00:00",
+                ),
+                _make_expense(
+                    exp_id="2",
+                    description="Desayuno Año Nuevo",
+                    raw_amount="-15.00",
+                    date_str="2025-01-02 09:00:00",
+                    created_str="2025-02-01 10:00:00",
+                ),
+            ),
+        )
+
+        report = build_wrapped_report(data, year="all")
+        self.assertTrue(report.monthly.is_multi_year)
+        self.assertEqual([m.key for m in report.monthly.months], ["2024-12", "2025-01"])
+        self.assertEqual(report.monthly.months[0].total, Decimal("35.00"))
+        self.assertEqual(report.monthly.months[1].total, Decimal("15.00"))
+        self.assertEqual(report.monthly.peak_month.key, "2024-12")
+        self.assertEqual(report.monthly.quietest_month, report.monthly.quietest_active_month)
+        self.assertEqual(report.monthly.quietest_month.key, "2025-01")
+
+    def test_build_wrapped_report_all_time_single_year_keeps_12_months(self) -> None:
+        """Verify year='all' with expenses in a single calendar year preserves 12-month layout."""
+        data = TricountData(
+            id="t-single-all",
+            title="Un solo año",
+            currency="EUR",
+            emoji="✨",
+            participants=(Participant(id="p1", name="Alex"),),
+            expenses=(
+                _make_expense(
+                    exp_id="1",
+                    description="Café enero",
+                    raw_amount="-4.50",
+                    date_str="2026-01-05 09:00:00",
+                ),
+                _make_expense(
+                    exp_id="2",
+                    description="Cena agosto",
+                    raw_amount="-45.00",
+                    date_str="2026-08-12 21:00:00",
+                ),
+            ),
+        )
+
+        report = build_wrapped_report(data, year="all")
+        payload = report.to_dict()
+
+        self.assertTrue(payload["meta"]["is_all_time"])
+        self.assertFalse(payload["monthly"]["is_multi_year"])
+        months = payload["monthly"]["months"]
+        self.assertEqual(len(months), 12)
+        self.assertEqual([m["key"] for m in months], [f"2026-{m:02d}" for m in range(1, 13)])
+        self.assertTrue(all(m["year"] == 2026 for m in months))
+        self.assertEqual(months[0]["label"], "Enero")
+        self.assertEqual(months[0]["short_label"], "Ene")
+        self.assertEqual(months[7]["label"], "Agosto")
+        self.assertEqual(payload["monthly"]["peak_month"]["key"], "2026-08")
+
+    def test_build_wrapped_report_multi_year_tie_breaking_and_leap_day(self) -> None:
+        """Verify leap-day bucketing and deterministic earliest-(year, month) tie-breaking."""
+        data = TricountData(
+            id="t-leap",
+            title="Bisiesto",
+            currency="EUR",
+            emoji="📅",
+            participants=(Participant(id="p1", name="Alex"),),
+            expenses=(
+                _make_expense(
+                    exp_id="1",
+                    description="Cena bisiesta",
+                    raw_amount="-50.00",
+                    date_str="2024-02-29 20:00:00",
+                ),
+                _make_expense(
+                    exp_id="2",
+                    description="Cena febrero siguiente",
+                    raw_amount="-50.00",
+                    date_str="2025-02-28 20:00:00",
+                ),
+            ),
+        )
+
+        report = build_wrapped_report(data, year="all")
+        by_key = {m.key: m for m in report.monthly.months}
+        self.assertEqual(by_key["2024-02"].total, Decimal("50.00"))
+        self.assertEqual(by_key["2025-02"].total, Decimal("50.00"))
+        self.assertEqual(report.monthly.peak_month.key, "2024-02")
+        self.assertIsNotNone(report.monthly.quietest_active_month)
+        assert report.monthly.quietest_active_month is not None
+        self.assertEqual(report.monthly.quietest_active_month.key, "2024-02")
+
+    def test_build_wrapped_report_multi_year_gap_year_zero_fills_intermediate_months(self) -> None:
+        """Verify continuous YYYY-MM buckets zero-fill a full empty intermediate year."""
+        data = TricountData(
+            id="t-gap",
+            title="Con pausa",
+            currency="EUR",
+            emoji="🗓️",
+            participants=(Participant(id="p1", name="Alex"),),
+            expenses=(
+                _make_expense(
+                    exp_id="1",
+                    description="Diciembre 2023",
+                    raw_amount="-20.00",
+                    date_str="2023-12-15 12:00:00",
+                ),
+                _make_expense(
+                    exp_id="2",
+                    description="Enero 2025",
+                    raw_amount="-80.00",
+                    date_str="2025-01-10 12:00:00",
+                ),
+            ),
+        )
+
+        report = build_wrapped_report(data, year="all")
+        months = report.monthly.months
+        self.assertEqual(len(months), 14)
+        self.assertEqual(months[0].key, "2023-12")
+        self.assertEqual(months[-1].key, "2025-01")
+        gap_2024 = [m for m in months if m.year == 2024]
+        self.assertEqual(len(gap_2024), 12)
+        self.assertTrue(all(m.total == Decimal("0.00") and m.count == 0 for m in gap_2024))
+        self.assertEqual(report.monthly.quietest_month.key, "2024-01")
+
+    def test_build_monthly_empty_list_fallback(self) -> None:
+        """Verify direct _build_monthly([], ...) returns 12 zero-filled buckets without crashing."""
+        empty_default = _build_monthly([], "EUR")
+        self.assertFalse(empty_default.is_multi_year)
+        self.assertEqual(len(empty_default.months), 12)
+        self.assertEqual([m.key for m in empty_default.months], [f"{m:02d}" for m in range(1, 13)])
+        self.assertTrue(all(m.year is None and m.total == Decimal("0.00") for m in empty_default.months))
+        self.assertIsNone(empty_default.quietest_active_month)
+        self.assertEqual(empty_default.peak_month.month, 1)
+
+        empty_targeted = _build_monthly([], "EUR", target_year=2026)
+        self.assertFalse(empty_targeted.is_multi_year)
+        self.assertEqual(
+            [m.key for m in empty_targeted.months],
+            [f"2026-{m:02d}" for m in range(1, 13)],
+        )
+        self.assertTrue(all(m.year == 2026 for m in empty_targeted.months))
+
 
 class TestMockAndRendererAndCli(unittest.TestCase):
     """Integration tests covering mock data, HTML rendering, and CLI behavior."""
@@ -725,9 +1034,18 @@ class TestMockAndRendererAndCli(unittest.TestCase):
         self.assertIn(f'<span id="s8-version">v{__version__}</span>', html_text)
 
     def test_project_version_single_source_and_cli_flag(self) -> None:
-        """Verify src.__version__ matches pyproject.toml and build_wrapped.py --version works."""
+        """Verify src.__version__ matches pyproject.toml, uv.lock, and build_wrapped.py --version."""
         with (PROJECT_ROOT / "pyproject.toml").open("rb") as handle:
             pyproject_version = tomllib.load(handle)["project"]["version"]
+
+        with (PROJECT_ROOT / "uv.lock").open("rb") as lock_handle:
+            lock_data = tomllib.load(lock_handle)
+        locked_versions = [
+            pkg["version"]
+            for pkg in lock_data.get("package", [])
+            if pkg.get("name") == "tricount-wrapped"
+        ]
+        self.assertEqual(locked_versions, [pyproject_version])
 
         self.assertRegex(pyproject_version, r"^\d+\.\d+\.\d+$")
         self.assertEqual(__version__, pyproject_version)
@@ -742,6 +1060,78 @@ class TestMockAndRendererAndCli(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         self.assertEqual(proc.stdout.strip(), f"tricount-wrapped {pyproject_version}")
+
+    def test_multi_year_all_time_offline_html_rendering(self) -> None:
+        """Verify multi-year year='all' renders offline HTML with YYYY-MM buckets and UI hooks."""
+        data = TricountData(
+            id="t-html-multi",
+            title="Viajes Varios Años",
+            currency="EUR",
+            emoji="🌍",
+            participants=(
+                Participant(id="p1", name="Alex"),
+                Participant(id="p2", name="Lucía"),
+            ),
+            expenses=(
+                _make_expense(
+                    exp_id="1",
+                    description="Enero 2024",
+                    raw_amount="-95.00",
+                    date_str="2024-01-12 12:00:00",
+                    payer_id="p1",
+                    payer_name="Alex",
+                ),
+                _make_expense(
+                    exp_id="2",
+                    description="Enero 2025",
+                    raw_amount="-240.00",
+                    date_str="2025-01-20 15:00:00",
+                    payer_id="p2",
+                    payer_name="Lucía",
+                ),
+                _make_expense(
+                    exp_id="3",
+                    description="Julio 2025",
+                    raw_amount="-60.00",
+                    date_str="2025-07-04 19:00:00",
+                    payer_id="p1",
+                    payer_name="Alex",
+                ),
+            ),
+        )
+        report = build_wrapped_report(data, year="all")
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            out_path = Path(tmp_dir) / "multi_year_wrapped.html"
+            render_wrapped_html(report, out_path)
+            html_text = out_path.read_text(encoding="utf-8")
+
+        # Must stay 100% self-contained and offline.
+        self.assertNotRegex(html_text, r'<script[^>]+src=["\']https?://')
+        self.assertNotRegex(html_text, r'<link[^>]+href=["\']https?://')
+
+        match = re.search(
+            r'<script\s+id=["\']wrapped-data["\']\s+type=["\']application/json["\']>(.*?)</script>',
+            html_text,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match, "Missing embedded #wrapped-data JSON script block")
+        embedded_json = json.loads(match.group(1))
+        self.assertTrue(embedded_json["meta"]["is_all_time"])
+        self.assertTrue(embedded_json["monthly"]["is_multi_year"])
+        self.assertEqual(len(embedded_json["monthly"]["months"]), 19)
+        self.assertEqual(embedded_json["monthly"]["months"][0]["key"], "2024-01")
+        self.assertEqual(embedded_json["monthly"]["months"][12]["key"], "2025-01")
+        self.assertEqual(embedded_json["monthly"]["peak_month"]["key"], "2025-01")
+        self.assertEqual(embedded_json["monthly"]["peak_month"]["label"], "Enero 2025")
+
+        # Verify Slide 7 multi-year hooks and helper symbols are present in rendered HTML.
+        self.assertIn('id="s2-lead"', html_text)
+        self.assertIn('id="s4-suspense-copy"', html_text)
+        self.assertIn('id="s7-kicker"', html_text)
+        self.assertIn('id="s7-scroll-hint"', html_text)
+        self.assertIn("function getMonthKey(", html_text)
+        self.assertIn("is-scrollable", html_text)
 
     def test_renderer_escapes_script_closing_tags(self) -> None:
         """Verify </script> inside expense descriptions cannot break embedded JSON."""

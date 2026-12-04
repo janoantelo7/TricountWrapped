@@ -211,7 +211,7 @@ class RivalryReport:
 
 @dataclass(frozen=True)
 class MonthStat:
-    """Spending totals for a single calendar month."""
+    """Spending totals for a single calendar month or year-month bucket."""
 
     month: int
     short_label: str
@@ -219,10 +219,14 @@ class MonthStat:
     total: Decimal
     total_formatted: str
     count: int
+    year: int | None = None
+    key: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "month": self.month,
+            "year": self.year,
+            "key": self.key,
             "short_label": self.short_label,
             "label": self.label,
             "total": float(self.total),
@@ -233,12 +237,13 @@ class MonthStat:
 
 @dataclass(frozen=True)
 class MonthlyReport:
-    """12-month spending distribution and extremes."""
+    """Monthly spending distribution and extremes (12 months for single-year, YYYY-MM for multi-year)."""
 
     months: tuple[MonthStat, ...]
     peak_month: MonthStat
     quietest_month: MonthStat
     quietest_active_month: MonthStat | None
+    is_multi_year: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -250,6 +255,7 @@ class MonthlyReport:
                 if self.quietest_active_month is not None
                 else None
             ),
+            "is_multi_year": self.is_multi_year,
         }
 
 
@@ -759,33 +765,86 @@ def _build_rivalry(
     )
 
 
-def _build_monthly(expenses: list[Expense], currency: str) -> MonthlyReport:
-    """Build 12-month spending totals and peak/quietest month highlights."""
-    month_totals: dict[int, Decimal] = {m: ZERO for m in range(1, 13)}
-    month_counts: dict[int, int] = {m: 0 for m in range(1, 13)}
+def _iter_year_months(
+    start: tuple[int, int],
+    end: tuple[int, int],
+) -> list[tuple[int, int]]:
+    """Return inclusive chronological (year, month) pairs from start to end."""
+    start_idx = start[0] * 12 + (start[1] - 1)
+    end_idx = end[0] * 12 + (end[1] - 1)
+    return [(idx // 12, (idx % 12) + 1) for idx in range(start_idx, end_idx + 1)]
+
+
+def _build_monthly(
+    expenses: list[Expense],
+    currency: str,
+    *,
+    target_year: int | None = None,
+) -> MonthlyReport:
+    """Build monthly spending totals (12 calendar months for single-year, YYYY-MM for multi-year)."""
+    ym_totals: dict[tuple[int, int], Decimal] = defaultdict(lambda: ZERO)
+    ym_counts: dict[tuple[int, int], int] = defaultdict(int)
 
     for expense in expenses:
-        m = expense.date.month
-        month_totals[m] = _quantize(month_totals[m] + _quantize(expense.amount))
-        month_counts[m] += 1
+        ym = (expense.date.year, expense.date.month)
+        ym_totals[ym] = _quantize(ym_totals[ym] + _quantize(expense.amount))
+        ym_counts[ym] += 1
 
-    months = tuple(
-        MonthStat(
-            month=m,
-            short_label=_MONTH_LABELS[m][0],
-            label=_MONTH_LABELS[m][1],
-            total=month_totals[m],
-            total_formatted=format_currency(month_totals[m], currency),
-            count=month_counts[m],
+    distinct_years = sorted({y for y, _m in ym_totals})
+
+    if not expenses:
+        is_multi_year = False
+        bucket_keys: list[tuple[int | None, int]] = [(target_year, m) for m in range(1, 13)]
+    elif target_year is not None or len(distinct_years) == 1:
+        is_multi_year = False
+        single_year = target_year if target_year is not None else distinct_years[0]
+        bucket_keys = [(single_year, m) for m in range(1, 13)]
+    else:
+        is_multi_year = True
+        min_ym = min(ym_totals)
+        max_ym = max(ym_totals)
+        bucket_keys = [(y, m) for y, m in _iter_year_months(min_ym, max_ym)]
+
+    month_stats: list[MonthStat] = []
+    for y, m in bucket_keys:
+        total = ym_totals.get((y, m), ZERO) if y is not None else ZERO
+        count = ym_counts.get((y, m), 0) if y is not None else 0
+        key = f"{y:04d}-{m:02d}" if y is not None else f"{m:02d}"
+        if is_multi_year and y is not None:
+            short_label = f"{_MONTH_LABELS[m][0]} {y % 100:02d}"
+            label = f"{_MONTH_LABELS[m][1]} {y}"
+        else:
+            short_label = _MONTH_LABELS[m][0]
+            label = _MONTH_LABELS[m][1]
+
+        month_stats.append(
+            MonthStat(
+                month=m,
+                year=y,
+                key=key,
+                short_label=short_label,
+                label=label,
+                total=total,
+                total_formatted=format_currency(total, currency),
+                count=count,
+            )
         )
-        for m in range(1, 13)
-    )
 
-    peak_month = max(months, key=lambda item: (item.total, item.count, -item.month))
-    quietest_month = min(months, key=lambda item: (item.total, item.count, item.month))
+    months = tuple(month_stats)
+    peak_month = max(
+        months,
+        key=lambda item: (item.total, item.count, -(item.year or 0), -item.month),
+    )
+    quietest_month = min(
+        months,
+        key=lambda item: (item.total, item.count, item.year or 0, item.month),
+    )
     active_months = [item for item in months if item.count > 0]
     quietest_active_month = (
-        min(active_months, key=lambda item: (item.total, item.count, item.month))
+        min(
+            active_months,
+            key=lambda item: (item.total, item.count, item.year or 0, item.month),
+        )
         if active_months
         else None
     )
@@ -795,6 +854,7 @@ def _build_monthly(expenses: list[Expense], currency: str) -> MonthlyReport:
         peak_month=peak_month,
         quietest_month=quietest_month,
         quietest_active_month=quietest_active_month,
+        is_multi_year=is_multi_year,
     )
 
 
@@ -1154,7 +1214,7 @@ def build_wrapped_report(
     )
 
     rivalry = _build_rivalry(filtered, data.participants, total_spent, currency)
-    monthly = _build_monthly(filtered, currency)
+    monthly = _build_monthly(filtered, currency, target_year=resolved_year)
     categories = _build_categories(filtered, total_spent, aliases, currency)
     epic_expenses, smallest_expense = _build_epic_and_smallest(filtered, currency, aliases)
     habits = _build_habits(filtered, currency)
