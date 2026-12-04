@@ -13,9 +13,9 @@ The output is a single offline HTML file with zero external dependencies or netw
 3. **The Great Rivalry** — Side-by-side payer comparison by expense count and total amount, revealed after a brief suspense beat.
 4. **The Biggest Splurge** — Top 3 epic individual expenses revealed after a suspense card.
 5. **The Micro-Transaction** — Spotlights the smallest single expense of the period.
-6. **Top Categories** — Top 5 Tricount expense categories (using custom categories when set and excluding generic `OTHER` unless it is the only category) with an interactive toggle (*by amount* / *by count*).
+6. **Top Categories** — Top 5 Tricount expense categories (using custom categories when set and excluding generic `OTHER` unless it is the only category) with an interactive toggle (*by count* / *by amount*).
 7. **Monthly Rhythm & Habits** — Interactive monthly SVG bar chart, peak/quietest months, weekday breakdown, and longest consecutive spending streak.
-8. **Thermal Receipt Summary & PNG Export** — Couple archetype, key period highlights (including top spending category), and one-click local PNG summary card download powered by HTML Canvas.
+8. **Thermal Receipt Summary & PNG Export** — Couple archetype, key period highlights (including top category by frequency), and one-click local PNG summary card download powered by HTML Canvas.
 
 ### Player Controls
 - **Touch / Mouse**: tap the left 30% to go back, the right 70% to advance, and press-and-hold to pause.

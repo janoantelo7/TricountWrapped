@@ -1017,13 +1017,6 @@ def _find_longest_streak(
     )
 
 
-def _format_compact_pct(pct: Decimal) -> str:
-    """Format a percentage concisely for receipt highlights."""
-    if ZERO < pct < Decimal("1"):
-        return "<1%"
-    return f"{int(pct.quantize(Decimal('1'), rounding=ROUND_HALF_UP))}%"
-
-
 def _build_summary(
     totals: ReportTotals,
     rivalry: RivalryReport,
@@ -1032,7 +1025,7 @@ def _build_summary(
     habits: HabitsReport,
 ) -> SummaryReport:
     """Compute a couple archetype and four concise highlights for the receipt card."""
-    top_category = categories.by_amount[0]
+    top_category = categories.by_frequency[0]
     payers = rivalry.payers
 
     if len(payers) >= 2 and abs(payers[0].total_pct - payers[1].total_pct) <= Decimal("5.00"):
@@ -1085,7 +1078,7 @@ def _build_summary(
         ),
         HighlightItem(
             label="Categoría top",
-            value=f"{top_category.display_label} ({_format_compact_pct(top_category.total_pct)})",
+            value=f"{top_category.display_label} ({top_category.count}x)",
         ),
         HighlightItem(
             label="Racha máxima",

@@ -75,7 +75,7 @@
     manualPaused: false,
     holdPaused: false,
     drawerOpen: false,
-    categoriesMode: "amount",
+    categoriesMode: "frequency",
     lastDirection: "next",
     activeRafIds: [],
     activeTimerIds: [],
@@ -1988,9 +1988,9 @@
       });
     }
 
-    var tabAmount = document.getElementById("s6-tab-amount");
     var tabFreq = document.getElementById("s6-tab-freq");
-    [tabAmount, tabFreq].forEach(function (tabBtn) {
+    var tabAmount = document.getElementById("s6-tab-amount");
+    [tabFreq, tabAmount].forEach(function (tabBtn) {
       if (!tabBtn) {
         return;
       }

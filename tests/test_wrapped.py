@@ -541,10 +541,10 @@ class TestAnalytics(unittest.TestCase):
         self.assertEqual(payload["habits"]["longest_streak"]["end_date"], "2026-08-13")
         self.assertEqual(payload["habits"]["longest_streak"]["expense_count"], 5)
 
-        # Summary: exactly 4 highlights, including "Categoría top"
+        # Summary: exactly 4 highlights, including "Categoría top" (ranked by frequency)
         self.assertEqual(len(payload["summary"]["highlights"]), 4)
         self.assertEqual(payload["summary"]["highlights"][2]["label"], "Categoría top")
-        self.assertEqual(payload["summary"]["highlights"][2]["value"], "Viajes (65%)")
+        self.assertEqual(payload["summary"]["highlights"][2]["value"], "Comida y bebida (3x)")
         self.assertTrue(payload["summary"]["archetype_title"])
         self.assertTrue(payload["summary"]["archetype_subtitle"])
 
@@ -623,7 +623,7 @@ class TestAnalytics(unittest.TestCase):
         self.assertEqual(other_cats["by_amount"][0]["total_pct"], 100.0)
         self.assertEqual(
             other_report.to_dict()["summary"]["highlights"][2]["value"],
-            "Otros (100%)",
+            "Otros (2x)",
         )
 
     def test_empty_period_error_lists_available_years(self) -> None:
@@ -686,11 +686,15 @@ class TestMockAndRendererAndCli(unittest.TestCase):
         self.assertIn("categories", embedded_json)
         self.assertNotIn("Otros", [c["display_label"] for c in embedded_json["categories"]["by_amount"]])
 
-        # Verify 8 slides, Slide 6 default active POR GASTO tab, and Canvas PNG export logic.
+        # Verify 8 slides, Slide 6 default active POR VECES tab (first), and Canvas PNG export logic.
         self.assertEqual(len(re.findall(r'data-slide=["\']\d+["\']', html_text)), 8)
         self.assertRegex(
             html_text,
-            r'id="s6-tab-amount"[^>]*aria-selected="true"',
+            r'id="s6-tab-freq"[^>]*aria-selected="true"',
+        )
+        self.assertLess(
+            html_text.index('id="s6-tab-freq"'),
+            html_text.index('id="s6-tab-amount"'),
         )
         self.assertIn("toDataURL", html_text)
 
