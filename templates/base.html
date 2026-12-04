@@ -224,7 +224,7 @@
 
           <div class="slide-inner total-layout">
             <span class="slide-kicker kicker-periwinkle anim-fade-up" style="--delay: 40ms;">02 / ENTRE LOS DOS</span>
-            <p class="total-lead anim-fade-up" style="--delay: 110ms;">Este año movisteis juntos</p>
+            <p id="s2-lead" class="total-lead anim-fade-up" style="--delay: 110ms;">Este año movisteis juntos</p>
 
             <div class="giant-counter-block anim-scale-snap" style="--delay: 180ms;">
               <div class="giant-counter tabular-nums" id="s2-counter">0,00 €</div>
@@ -330,7 +330,7 @@
                 <div class="printer-dots printer-dots-light" aria-hidden="true">
                   <span></span><span></span><span></span>
                 </div>
-                <p class="proof-copy">¿Dónde voló la cartera este año?</p>
+                <p id="s4-suspense-copy" class="proof-copy">¿Dónde voló la cartera este año?</p>
               </div>
             </div>
 
@@ -475,12 +475,15 @@
 
           <div class="slide-inner rhythm-layout">
             <div class="slide-head-block">
-              <span class="slide-kicker kicker-vermilion anim-fade-up" style="--delay: 40ms;">07 / RITMO DEL AÑO</span>
+              <span id="s7-kicker" class="slide-kicker kicker-vermilion anim-fade-up" style="--delay: 40ms;">07 / RITMO DEL AÑO</span>
               <h2 class="slide-heading anim-fade-up" style="--delay: 110ms;" id="s7-heading">Mes a mes</h2>
             </div>
 
             <div id="s7-chart-wrap" class="editorial-chart-box anim-fade-up" style="--delay: 190ms;" data-interactive="true">
-              <div class="chart-readout" id="s7-tooltip">PULSA UN MES PARA VER EL DETALLE</div>
+              <div class="chart-readout-row">
+                <div class="chart-readout" id="s7-tooltip">PULSA UN MES PARA VER EL DETALLE</div>
+                <span id="s7-scroll-hint" class="chart-scroll-hint is-hidden" aria-hidden="true">DESLIZA ↔</span>
+              </div>
               <div id="s7-svg-host" class="svg-host"></div>
             </div>
 

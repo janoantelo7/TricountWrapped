@@ -1437,17 +1437,36 @@ body {
   gap: 6px;
 }
 
-.chart-readout {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--paper-ink);
+.chart-readout-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
   border-bottom: 1px dashed var(--paper-rule);
   padding-bottom: 6px;
+}
+
+.chart-readout {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  color: var(--paper-ink);
+  overflow-wrap: anywhere;
+}
+
+.chart-scroll-hint {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--paper-ink-muted);
+  padding-top: 1px;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .chart-readout.readout-flash {
@@ -1462,6 +1481,21 @@ body {
   display: block;
   width: 100%;
   height: auto;
+}
+
+.svg-host.is-scrollable {
+  overflow-x: auto;
+  overflow-y: hidden;
+  touch-action: pan-x pan-y;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(20, 20, 19, 0.35) transparent;
+  padding-bottom: 4px;
+}
+
+.svg-host.is-scrollable svg {
+  width: auto;
+  max-width: none;
 }
 
 .monthly-bar-hit {
@@ -1755,7 +1789,7 @@ body {
   font-weight: 700;
   color: var(--receipt-ink);
   text-align: right;
-  max-width: 62%;
+  max-width: 68%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

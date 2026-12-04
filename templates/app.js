@@ -79,7 +79,8 @@
     lastDirection: "next",
     activeRafIds: [],
     activeTimerIds: [],
-    progressFills: []
+    progressFills: [],
+    s7PeakCenterX: null
   };
 
   /* ------------------------------------------------------------------------
@@ -265,6 +266,18 @@
     renderChapterList();
   }
 
+  function getSlideChapterName(item, idx) {
+    if (meta.is_all_time) {
+      if (idx === 3) {
+        return "El gran capricho";
+      }
+      if (idx === 6) {
+        return "Ritmo mes a mes";
+      }
+    }
+    return item.name;
+  }
+
   function renderChapterList() {
     if (!chapterListEl) {
       return;
@@ -285,7 +298,7 @@
 
       var name = document.createElement("span");
       name.className = "chapter-name";
-      name.textContent = item.name;
+      name.textContent = getSlideChapterName(item, idx);
 
       var tone = document.createElement("span");
       tone.className = "chapter-tone";
@@ -377,10 +390,17 @@
      ------------------------------------------------------------------------ */
 
   function renderSlide2Totals() {
+    var leadEl = document.getElementById("s2-lead");
     var counterEl = document.getElementById("s2-counter");
     var countEl = document.getElementById("s2-count");
     var avgEl = document.getElementById("s2-avg");
     var funPillEl = document.getElementById("s2-fun-pill");
+
+    if (leadEl) {
+      leadEl.textContent = meta.is_all_time
+        ? "En todo este tiempo movisteis juntos"
+        : "Este año movisteis juntos";
+    }
 
     if (counterEl) {
       counterEl.textContent = totals.total_spent_formatted || formatCurrency(totals.total_spent || 0);
@@ -722,9 +742,16 @@
      ------------------------------------------------------------------------ */
 
   function renderSlide4Epic() {
+    var suspenseCopyEl = document.getElementById("s4-suspense-copy");
     var heroHost = document.getElementById("s4-hero-card");
     var runnersHost = document.getElementById("s4-runners");
     var top3 = epicExpenses.slice(0, 3);
+
+    if (suspenseCopyEl) {
+      suspenseCopyEl.textContent = meta.is_all_time
+        ? "¿Dónde voló la cartera en todo este tiempo?"
+        : "¿Dónde voló la cartera este año?";
+    }
 
     if (heroHost) {
       heroHost.innerHTML = "";
@@ -1003,12 +1030,67 @@
   }
 
   /* ------------------------------------------------------------------------
-     Slide 7 (LIGHT): Peak Month, 12-Month Editorial Chart, Streak & Weekday
+     Slide 7 (LIGHT): Peak Month, Monthly Editorial Chart, Streak & Weekday
      ------------------------------------------------------------------------ */
 
+  function getMonthKey(m) {
+    if (!m) {
+      return "";
+    }
+    if (m.key) {
+      return String(m.key);
+    }
+    if (m.year != null && isFinite(Number(m.year))) {
+      var mm = String(m.month != null ? m.month : 0);
+      return String(m.year) + "-" + (mm.length < 2 ? "0" + mm : mm);
+    }
+    return String(m.month != null ? m.month : "");
+  }
+
+  function getMonthYear(m) {
+    if (!m) {
+      return null;
+    }
+    if (m.year != null && isFinite(Number(m.year))) {
+      return Number(m.year);
+    }
+    if (m.key) {
+      var match = /^(\d{4})-/.exec(String(m.key));
+      if (match) {
+        return Number(match[1]);
+      }
+    }
+    return null;
+  }
+
+  function formatMonthLabel(m, isMultiYear) {
+    if (!m) {
+      return "";
+    }
+    var base = String(m.label || m.short_label || "");
+    var yr = getMonthYear(m);
+    if (isMultiYear && yr != null && base.indexOf(String(yr)) === -1) {
+      return base ? base + " " + yr : String(yr);
+    }
+    return base;
+  }
+
+  function centerSlide7PeakBar() {
+    var svgHost = document.getElementById("s7-svg-host");
+    if (!svgHost || !svgHost.classList.contains("is-scrollable") || state.s7PeakCenterX == null) {
+      return;
+    }
+    var viewW = svgHost.clientWidth;
+    if (viewW > 0) {
+      svgHost.scrollLeft = Math.max(0, Math.round(state.s7PeakCenterX - viewW / 2));
+    }
+  }
+
   function renderSlide7Rhythm() {
+    var kickerEl = document.getElementById("s7-kicker");
     var headingEl = document.getElementById("s7-heading");
     var tooltipEl = document.getElementById("s7-tooltip");
+    var scrollHintEl = document.getElementById("s7-scroll-hint");
     var svgHost = document.getElementById("s7-svg-host");
     var streakCell = document.getElementById("s7-streak-cell");
     var weekdayCell = document.getElementById("s7-weekday-cell");
@@ -1017,23 +1099,39 @@
     var peakMonth = monthly.peak_month || null;
     var quietMonth = monthly.quietest_month || null;
 
+    var distinctYears = [];
+    months.forEach(function (m) {
+      var yr = getMonthYear(m);
+      if (yr != null && distinctYears.indexOf(yr) === -1) {
+        distinctYears.push(yr);
+      }
+    });
+    var isMultiYear =
+      Boolean(monthly.is_multi_year) || distinctYears.length > 1 || months.length > 12;
+
+    if (kickerEl) {
+      kickerEl.textContent = meta.is_all_time ? "07 / RITMO HISTÓRICO" : "07 / RITMO DEL AÑO";
+    }
+
+    var peakLabel = formatMonthLabel(peakMonth, isMultiYear);
+
     if (headingEl) {
       headingEl.textContent = "";
-      if (peakMonth && peakMonth.label) {
+      if (peakMonth && peakLabel) {
         var accent = document.createElement("span");
         accent.className = "heading-vermilion";
-        accent.textContent = peakMonth.label;
+        accent.textContent = peakLabel;
         headingEl.appendChild(accent);
         headingEl.appendChild(document.createTextNode(" fue imparable"));
       } else {
-        headingEl.textContent = "Ritmo del año";
+        headingEl.textContent = meta.is_all_time ? "Mes a mes" : "Ritmo del año";
       }
     }
 
     if (tooltipEl && peakMonth) {
       tooltipEl.textContent =
         "RÉCORD: " +
-        peakMonth.label.toUpperCase() +
+        peakLabel.toUpperCase() +
         " · " +
         peakMonth.total_formatted +
         " (" +
@@ -1041,17 +1139,24 @@
         (peakMonth.count === 1 ? " GASTO)" : " GASTOS)");
     }
 
-    /* 12-month interactive editorial SVG bar chart */
+    /* Interactive editorial SVG bar chart (12-month single-year or YYYY-MM multi-year) */
+    state.s7PeakCenterX = null;
     if (svgHost && months.length > 0) {
       svgHost.innerHTML = "";
-      var svgW = 340;
-      var svgH = 176;
+      var isScrollable = months.length > 14;
       var padLeft = 8;
       var padRight = 8;
       var padTop = 22;
-      var padBottom = 24;
+      var padBottom = isMultiYear ? 36 : 24;
+      var plotH = 130;
+      var svgW = isScrollable ? padLeft + padRight + months.length * 24 : 340;
+      var svgH = padTop + plotH + padBottom;
       var plotW = svgW - padLeft - padRight;
-      var plotH = svgH - padTop - padBottom;
+
+      svgHost.classList.toggle("is-scrollable", isScrollable);
+      if (scrollHintEl) {
+        scrollHintEl.classList.toggle("is-hidden", !isScrollable);
+      }
 
       var maxTotal = months.reduce(function (acc, m) {
         return Math.max(acc, Number(m.total || 0));
@@ -1060,11 +1165,33 @@
         maxTotal = 1;
       }
 
+      var svgAriaLabel = "Gráfico mensual de gastos de enero a diciembre";
+      if (
+        isMultiYear ||
+        months.length !== 12 ||
+        Number(months[0].month) !== 1 ||
+        Number(months[months.length - 1].month) !== 12
+      ) {
+        if (months.length === 1) {
+          svgAriaLabel = "Gráfico mensual de gastos de " + formatMonthLabel(months[0], isMultiYear);
+        } else {
+          svgAriaLabel =
+            "Gráfico mensual de gastos de " +
+            formatMonthLabel(months[0], isMultiYear) +
+            " a " +
+            formatMonthLabel(months[months.length - 1], isMultiYear);
+        }
+      }
+
       var svg = createSvgElement("svg", {
         viewBox: "0 0 " + svgW + " " + svgH,
         role: "img",
-        "aria-label": "Gráfico mensual de gastos de enero a diciembre"
+        "aria-label": svgAriaLabel
       });
+      if (isScrollable) {
+        svg.style.width = svgW + "px";
+        svg.style.height = svgH + "px";
+      }
 
       /* Horizontal reference hairlines */
       [0.5, 1].forEach(function (ratio) {
@@ -1097,18 +1224,86 @@
 
       var slotW = plotW / months.length;
       var barW = Math.min(18, slotW * 0.66);
-      var peakNum = peakMonth ? peakMonth.month : -1;
-      var quietNum = quietMonth ? quietMonth.month : -1;
+
+      /* Multi-year dashed vertical year dividers and bottom year axis markers */
+      if (isMultiYear) {
+        var yearSpans = [];
+        months.forEach(function (m, idx) {
+          var yr = getMonthYear(m);
+          if (yr == null) {
+            return;
+          }
+          var prev = yearSpans.length > 0 ? yearSpans[yearSpans.length - 1] : null;
+          if (!prev || prev.year !== yr) {
+            yearSpans.push({ year: yr, startIdx: idx, endIdx: idx });
+          } else {
+            prev.endIdx = idx;
+          }
+        });
+
+        var lastYearLabelRightX = -Infinity;
+        yearSpans.forEach(function (span, spanIdx) {
+          var spanStartX = padLeft + span.startIdx * slotW;
+          var spanWidth = (span.endIdx - span.startIdx + 1) * slotW;
+          if (spanIdx > 0) {
+            svg.appendChild(
+              createSvgElement("line", {
+                x1: spanStartX.toFixed(1),
+                y1: padTop,
+                x2: spanStartX.toFixed(1),
+                y2: svgH - 2,
+                stroke: "rgba(20, 20, 19, 0.28)",
+                "stroke-dasharray": "2 2",
+                "stroke-width": "1"
+              })
+            );
+          }
+
+          var fullYearText = String(span.year);
+          var labelX = spanStartX + 3;
+          var canFitFull = spanWidth >= 28 && labelX >= lastYearLabelRightX + 3;
+          var canFitShort = !canFitFull && spanWidth >= 14 && labelX >= lastYearLabelRightX + 2;
+          if (canFitFull || canFitShort) {
+            var shownText = canFitFull ? fullYearText : "'" + fullYearText.slice(-2);
+            var usedW = canFitFull ? 22 : 16;
+            if (labelX + usedW > svgW - padRight) {
+              labelX = Math.max(lastYearLabelRightX + 2, svgW - padRight - usedW);
+            }
+            var yrLabel = createSvgElement("text", {
+              x: labelX.toFixed(1),
+              y: svgH - 5,
+              "text-anchor": "start",
+              fill: "#141413",
+              "font-size": "8.5",
+              "font-weight": "700",
+              "font-family": "Courier, monospace"
+            });
+            yrLabel.textContent = shownText;
+            svg.appendChild(yrLabel);
+            lastYearLabelRightX = labelX + usedW;
+          }
+        });
+      }
+
+      var peakKey = peakMonth ? getMonthKey(peakMonth) : "";
+      var quietKey = quietMonth ? getMonthKey(quietMonth) : "";
+      var delayStep = months.length > 12 ? Math.max(8, Math.round(420 / months.length)) : 38;
       var allGroups = [];
 
       months.forEach(function (m, idx) {
         var val = Number(m.total || 0);
-        var isPeak = m.month === peakNum;
-        var isQuiet = m.month === quietNum;
+        var mKey = getMonthKey(m);
+        var isPeak = Boolean(peakKey) && mKey === peakKey;
+        var isQuiet = !isPeak && Boolean(quietKey) && mKey === quietKey;
         var barH = val > 0 ? Math.max(6, (val / maxTotal) * plotH) : 3;
         var x = padLeft + idx * slotW + (slotW - barW) / 2;
         var y = baseY - barH;
-        var barDelay = 200 + idx * 38 + "ms";
+        var barDelay = 200 + idx * delayStep + "ms";
+        var monthDisplayLabel = formatMonthLabel(m, isMultiYear);
+
+        if (isPeak) {
+          state.s7PeakCenterX = x + barW / 2;
+        }
 
         var fillColor = "#141413";
         var strokeColor = "none";
@@ -1126,7 +1321,7 @@
           class: "monthly-bar-hit" + (isPeak ? " is-selected" : ""),
           tabindex: "0",
           role: "button",
-          "aria-label": m.label + ": " + m.total_formatted
+          "aria-label": monthDisplayLabel + ": " + m.total_formatted
         });
         allGroups.push(group);
 
@@ -1136,7 +1331,7 @@
             x: (padLeft + idx * slotW).toFixed(1),
             y: padTop - 4,
             width: slotW.toFixed(1),
-            height: plotH + 26,
+            height: plotH + padBottom + 2,
             fill: "transparent"
           })
         );
@@ -1157,8 +1352,9 @@
         group.appendChild(createSvgElement("rect", rectAttrs));
 
         if (isPeak) {
+          var topLabelX = Math.max(padLeft + 10, Math.min(svgW - padRight - 10, x + barW / 2));
           var peakTag = createSvgElement("text", {
-            x: (x + barW / 2).toFixed(1),
+            x: topLabelX.toFixed(1),
             y: Math.max(12, y - 5).toFixed(1),
             "text-anchor": "middle",
             fill: "#DF3B19",
@@ -1170,16 +1366,17 @@
           group.appendChild(peakTag);
         }
 
+        var shortMonthToken = String(m.short_label || "").split(/\s+/)[0] || "";
         var mLabel = createSvgElement("text", {
           x: (x + barW / 2).toFixed(1),
-          y: svgH - 7,
+          y: isMultiYear ? baseY + 13 : svgH - 7,
           "text-anchor": "middle",
           fill: isPeak ? "#DF3B19" : "#3F3B34",
           "font-size": "8.5",
           "font-weight": isPeak ? "700" : "600",
           "font-family": "Courier, monospace"
         });
-        mLabel.textContent = (m.short_label || "").slice(0, 3).toUpperCase();
+        mLabel.textContent = shortMonthToken.slice(0, 3).toUpperCase();
         group.appendChild(mLabel);
 
         function showMonthDetail() {
@@ -1189,7 +1386,7 @@
           group.classList.add("is-selected");
           if (tooltipEl) {
             tooltipEl.textContent =
-              m.label.toUpperCase() +
+              monthDisplayLabel.toUpperCase() +
               ": " +
               m.total_formatted +
               " · " +
@@ -1217,6 +1414,9 @@
       });
 
       svgHost.appendChild(svg);
+      centerSlide7PeakBar();
+    } else if (scrollHintEl) {
+      scrollHintEl.classList.add("is-hidden");
     }
 
     /* Left ledger cell: Longest consecutive spending streak */
@@ -1327,19 +1527,24 @@
     var quietNoteEl = document.getElementById("s7-quiet-note");
     if (quietNoteEl) {
       var qActive = monthly.quietest_active_month || null;
-      if (quietMonth && Number(quietMonth.count || 0) === 0 && qActive) {
+      if (months.length === 1 && peakMonth) {
+        quietNoteEl.textContent =
+          "Todos los gastos del periodo se concentraron en " +
+          formatMonthLabel(peakMonth, isMultiYear) +
+          ".";
+      } else if (quietMonth && Number(quietMonth.count || 0) === 0 && qActive) {
         quietNoteEl.textContent =
           "Mes más tranquilo: " +
-          quietMonth.label +
+          formatMonthLabel(quietMonth, isMultiYear) +
           " (sin gastos) · Con movimiento, el más zen fue " +
-          qActive.label +
+          formatMonthLabel(qActive, isMultiYear) +
           " (" +
           qActive.total_formatted +
           ").";
       } else if (quietMonth) {
         quietNoteEl.textContent =
           "Mes más zen del periodo: " +
-          quietMonth.label +
+          formatMonthLabel(quietMonth, isMultiYear) +
           " con solo " +
           quietMonth.total_formatted +
           ".";
@@ -1794,6 +1999,9 @@
       startSlide4Suspense();
     } else if (clamped === 5) {
       renderSlide6Categories(200);
+    } else if (clamped === 6) {
+      var centerRafId = requestAnimationFrame(centerSlide7PeakBar);
+      state.activeRafIds.push(centerRafId);
     }
 
     syncProgressBars();
