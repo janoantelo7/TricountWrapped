@@ -7,11 +7,13 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
+from src import __version__, get_project_version
 from src.analytics import (
     EmptyPeriodError,
     apply_aliases,
@@ -697,6 +699,30 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             html_text.index('id="s6-tab-amount"'),
         )
         self.assertIn("toDataURL", html_text)
+        self.assertIn(
+            f'<meta name="generator" content="TricountWrapped v{__version__}" />',
+            html_text,
+        )
+        self.assertIn(f'<span id="s8-version">v{__version__}</span>', html_text)
+
+    def test_project_version_single_source_and_cli_flag(self) -> None:
+        """Verify src.__version__ matches pyproject.toml and build_wrapped.py --version works."""
+        with (PROJECT_ROOT / "pyproject.toml").open("rb") as handle:
+            pyproject_version = tomllib.load(handle)["project"]["version"]
+
+        self.assertRegex(pyproject_version, r"^\d+\.\d+\.\d+$")
+        self.assertEqual(__version__, pyproject_version)
+        self.assertEqual(get_project_version(), pyproject_version)
+
+        proc = subprocess.run(
+            [sys.executable, "build_wrapped.py", "--version"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(proc.stdout.strip(), f"tricount-wrapped {pyproject_version}")
 
     def test_renderer_escapes_script_closing_tags(self) -> None:
         """Verify </script> inside expense descriptions cannot break embedded JSON."""

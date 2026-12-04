@@ -8,6 +8,8 @@ from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from src import __version__
+
 DEFAULT_TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 DEFAULT_OUTPUT_PATH = Path("output/tricount_wrapped.html")
 
@@ -51,6 +53,7 @@ def render_wrapped_html(
     output_path: Path = DEFAULT_OUTPUT_PATH,
     *,
     templates_dir: Path = DEFAULT_TEMPLATES_DIR,
+    app_version: str = __version__,
 ) -> Path:
     """Render a self-contained HTML Wrapped story from a report object or dict.
 
@@ -58,6 +61,7 @@ def render_wrapped_html(
         report: A WrappedReport instance (with ``to_dict()``) or a plain dict.
         output_path: Destination HTML file path.
         templates_dir: Directory containing ``base.html``, ``styles.css``, and ``app.js``.
+        app_version: Project version string embedded in metadata and the receipt footer.
 
     Returns:
         The destination ``Path`` written on disk.
@@ -82,6 +86,7 @@ def render_wrapped_html(
         inline_css=inline_css,
         inline_js=inline_js,
         report_json=report_json,
+        app_version=app_version,
     )
 
     target_path.parent.mkdir(parents=True, exist_ok=True)

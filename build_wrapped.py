@@ -8,6 +8,7 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
+from src import __version__
 from src.analytics import EmptyPeriodError, build_wrapped_report, load_aliases
 from src.fetch_tricount import TricountFetchError, fetch_tricount_data
 from src.mock_data import generate_mock_tricount
@@ -40,6 +41,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     """Create and configure the CLI argument parser."""
     parser = argparse.ArgumentParser(
         description="Build a self-contained Tricount Wrapped HTML story."
+    )
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"tricount-wrapped {__version__}",
     )
     source_group = parser.add_mutually_exclusive_group()
     source_group.add_argument(

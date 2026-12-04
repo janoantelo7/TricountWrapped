@@ -24,6 +24,8 @@
 - When validating raw Tricount payloads, use the anonymized schema inspector (`uv run src/fetch_tricount.py --inspect-only`) rather than dumping raw descriptions, participant names, or exact amounts.
 
 ## Git & Version Control
+- Treat `pyproject.toml` (`[project].version`, exposed at runtime via `src.__version__`) as the single source of truth for the project version, and keep the `tricount-wrapped` package version in `uv.lock` synchronized when bumping.
+- Bump the project version following Semantic Versioning (`MAJOR.MINOR.PATCH`) on every code commit: increment `PATCH` for bug fixes or minor adjustments, `MINOR` for new features or visible redesigns, and `MAJOR` for breaking changes (pure docs/skills/rules commits do not require a bump).
 - Create a focused local Git commit (with a concise English commit message) whenever substantial changes to the project are completed (e.g., new features, bug fixes, refactors, or skill/configuration updates).
 - Before committing, check `git status` to ensure no private data (`data/`, `output/`, `aliases.json`) is staged, and run the test suite (`uv run python -m unittest`) when code changes are involved.
 - Do not push to a remote repository unless the user explicitly asks.

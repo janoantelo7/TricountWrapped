@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#141413" />
+  <meta name="generator" content="TricountWrapped v{{ app_version }}" />
   <title>{{ report_title }}</title>
   <style>{{ inline_css | safe }}</style>
 </head>
@@ -560,7 +561,7 @@
                   <div class="receipt-footer">
                     <div class="receipt-barcode" aria-hidden="true"></div>
                     <div class="receipt-meta-line">
-                      <span id="s8-generated"></span>
+                      <span><span id="s8-generated"></span> · <span id="s8-version">v{{ app_version }}</span></span>
                       <span>HECHO CON ♥ EN PAREJA</span>
                     </div>
                   </div>

@@ -1658,10 +1658,14 @@
     }
 
     var footY = barcodeY + 106;
+    var versionEl = document.getElementById("s8-version");
+    var versionLabel = versionEl && versionEl.textContent ? versionEl.textContent.trim() : "";
+    var generatedLabel = meta.generated_at ? "GEN " + meta.generated_at : "TRICOUNT WRAPPED";
+    var leftFooterLabel = versionLabel ? generatedLabel + " · " + versionLabel : generatedLabel;
     ctx.font = "700 20px " + monoFont;
     ctx.fillStyle = "#635D52";
     ctx.textAlign = "left";
-    ctx.fillText(meta.generated_at ? "GEN " + meta.generated_at : "TRICOUNT WRAPPED", innerX, footY);
+    ctx.fillText(leftFooterLabel, innerX, footY);
     ctx.textAlign = "right";
     ctx.fillText("HECHO CON ♥ EN PAREJA", cardX + cardW - 66, footY);
 
