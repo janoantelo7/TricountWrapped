@@ -998,9 +998,8 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             self.assertTrue(rendered.exists())
             html_text = rendered.read_text(encoding="utf-8")
 
-        # Self-contained checks: no external CDN script or stylesheet tags.
-        self.assertNotRegex(html_text, r'<script[^>]+src=["\']https?://')
-        self.assertNotRegex(html_text, r'<link[^>]+href=["\']https?://')
+        # Self-contained checks: no external resources, CSS imports, or network APIs.
+        self._assert_html_is_strictly_offline(html_text)
         self.assertIn("<style>", html_text)
         self.assertIn("<script>", html_text)
 
@@ -1107,8 +1106,7 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             html_text = out_path.read_text(encoding="utf-8")
 
         # Must stay 100% self-contained and offline.
-        self.assertNotRegex(html_text, r'<script[^>]+src=["\']https?://')
-        self.assertNotRegex(html_text, r'<link[^>]+href=["\']https?://')
+        self._assert_html_is_strictly_offline(html_text)
 
         match = re.search(
             r'<script\s+id=["\']wrapped-data["\']\s+type=["\']application/json["\']>(.*?)</script>',
@@ -1227,6 +1225,67 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             self.assertNotEqual(bad_proc.returncode, 0)
             self.assertIn("2026", bad_proc.stderr)
             self.assertFalse(bad_html.exists())
+
+    def _assert_html_is_strictly_offline(self, html_text: str) -> None:
+        """Verify rendered HTML shell contains no external assets, imports, or network calls."""
+        # Strip embedded user JSON payload so expense descriptions cannot cause false positives.
+        shell = re.sub(
+            r'<script\s+id=["\']wrapped-data["\']\s+type=["\']application/json["\']>.*?</script>',
+            "",
+            html_text,
+            flags=re.DOTALL | re.IGNORECASE,
+        )
+
+        # Allow the standard W3C SVG namespace URI used by document.createElementNS.
+        shell_without_svg_ns = shell.replace("http://www.w3.org/2000/svg", "")
+
+        forbidden_patterns = (
+            (r'<script[^>]+src=["\'](?:https?:)?//', "external <script src>"),
+            (r'<link[^>]+href=["\'](?:https?:)?//', "external <link href>"),
+            (
+                r'<(?:img|iframe|object|embed|source|video|audio)\b[^>]+(?:src|data)=["\'](?:https?:)?//',
+                "external media/embed tag",
+            ),
+            (r"@import\b", "CSS @import rule"),
+            (r'url\(\s*["\']?(?:https?:)?//', "external CSS url(...)"),
+            (r"\bfetch\s*\(", "fetch() network call"),
+            (r"\bXMLHttpRequest\b", "XMLHttpRequest network call"),
+            (r"\bWebSocket\b", "WebSocket network call"),
+            (r"\bEventSource\b", "EventSource network call"),
+            (r"\bsendBeacon\s*\(", "navigator.sendBeacon() network call"),
+            (r"https?://", "unexpected http(s) URL in HTML/CSS/JS shell"),
+        )
+        for pattern, description in forbidden_patterns:
+            self.assertNotRegex(
+                shell_without_svg_ns,
+                re.compile(pattern, re.IGNORECASE),
+                msg=f"Rendered HTML must be 100% offline; found {description}",
+            )
+
+    def test_offline_html_guard_rejects_external_resources(self) -> None:
+        """Verify the strict offline HTML helper catches external URLs, CSS imports, and XHR/fetch."""
+        clean_html = (
+            '<!DOCTYPE html><html><head><style>.a{filter:url(#grain);}</style></head>'
+            '<body><script id="wrapped-data" type="application/json">{"note":"https://example.com"}</script>'
+            '<script>var ns="http://www.w3.org/2000/svg";</script></body></html>'
+        )
+        self._assert_html_is_strictly_offline(clean_html)
+
+        bad_snippets = [
+            '<script src="https://cdn.example.com/lib.js"></script>',
+            '<script src="//cdn.example.com/lib.js"></script>',
+            '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">',
+            "<style>@import url('https://fonts.googleapis.com/css2?family=Inter');</style>",
+            "<style>.bg { background: url(https://cdn.example.com/bg.png); }</style>",
+            '<img src="https://example.com/photo.png" alt="">',
+            "<script>fetch('/api/data');</script>",
+            "<script>new XMLHttpRequest();</script>",
+            "<script>navigator.sendBeacon('/ping');</script>",
+        ]
+        for snippet in bad_snippets:
+            with self.subTest(snippet=snippet):
+                with self.assertRaises(AssertionError):
+                    self._assert_html_is_strictly_offline(f"<html><body>{snippet}</body></html>")
 
 
 if __name__ == "__main__":
