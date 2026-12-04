@@ -6,17 +6,40 @@ import argparse
 import sys
 from datetime import date
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TextIO
 
 from src import __version__
-from src.analytics import EmptyPeriodError, build_wrapped_report, load_aliases
+from src.analytics import (
+    EmptyPeriodError,
+    ExclusionsSummary,
+    build_wrapped_report,
+    load_aliases,
+)
 from src.fetch_tricount import TricountFetchError, fetch_tricount_data
 from src.mock_data import generate_mock_tricount
-from src.models import TricountData, load_tricount_json
+from src.models import (
+    SKIP_REASON_INVALID_AMOUNT,
+    SKIP_REASON_INVALID_DATE,
+    SKIP_REASON_MALFORMED_ENTRY,
+    SKIP_REASON_MISSING_AMOUNT,
+    SKIP_REASON_MISSING_DATE,
+    SkippedEntry,
+    TricountData,
+    load_tricount_json,
+)
 from src.renderer import render_wrapped_html
 
 DEFAULT_INPUT_PATH = Path("data/raw_tricount.json")
 DEFAULT_OUTPUT_PATH = Path("output/tricount_wrapped.html")
+_MAX_PARSE_WARNINGS_DISPLAYED = 10
+
+_SKIP_REASON_DESCRIPTIONS_ES: dict[str, str] = {
+    SKIP_REASON_MALFORMED_ENTRY: "entrada malformada o vacía",
+    SKIP_REASON_MISSING_AMOUNT: "falta amount.value",
+    SKIP_REASON_INVALID_AMOUNT: "amount.value inválido",
+    SKIP_REASON_MISSING_DATE: "falta date",
+    SKIP_REASON_INVALID_DATE: "date inválida",
+}
 
 
 def _parse_year(raw_year: str) -> int | Literal["all"]:
@@ -114,6 +137,49 @@ def _load_source_data(
     return load_tricount_json(args.input)
 
 
+def _print_parse_warnings(
+    skipped_entries: tuple[SkippedEntry, ...],
+    *,
+    stream: TextIO = sys.stderr,
+) -> None:
+    """Print privacy-safe Spanish warnings for malformed entries skipped during parsing."""
+    if not skipped_entries:
+        return
+
+    for item in skipped_entries[:_MAX_PARSE_WARNINGS_DISPLAYED]:
+        reason_text = _SKIP_REASON_DESCRIPTIONS_ES.get(item.reason, item.detail)
+        id_suffix = f" (id={item.entry_id})" if item.entry_id else ""
+        print(
+            f"Aviso: entrada #{item.index + 1}{id_suffix} omitida al parsear ({reason_text}).",
+            file=stream,
+        )
+
+    remaining = len(skipped_entries) - _MAX_PARSE_WARNINGS_DISPLAYED
+    if remaining > 0:
+        noun = "entrada inválida más" if remaining == 1 else "entradas inválidas más"
+        print(
+            f"Aviso: ... y {remaining} {noun} omitidas al parsear.",
+            file=stream,
+        )
+
+
+def _print_exclusions_summary(
+    exclusions: ExclusionsSummary | None,
+    *,
+    stream: TextIO = sys.stdout,
+) -> None:
+    """Print a Spanish breakdown of excluded entries grouped by reason."""
+    if exclusions is None or exclusions.total_excluded <= 0:
+        return
+
+    print(
+        f"Resumen de entradas excluidas ({exclusions.total_excluded}):",
+        file=stream,
+    )
+    for stat in exclusions.by_reason:
+        print(f"  - {stat.label}: {stat.count}", file=stream)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the Tricount Wrapped CLI workflow and return a process exit code."""
     parser = build_arg_parser()
@@ -131,13 +197,18 @@ def main(argv: list[str] | None = None) -> int:
             aliases = load_aliases(args.aliases)
 
         tricount_data = _load_source_data(args, parsed_year)
+        _print_parse_warnings(tricount_data.skipped_entries)
         report = build_wrapped_report(
             tricount_data,
             year=parsed_year,
             aliases=aliases,
         )
         written_path = render_wrapped_html(report, args.output)
-    except (TricountFetchError, EmptyPeriodError, ValueError, OSError) as exc:
+    except EmptyPeriodError as exc:
+        _print_exclusions_summary(exc.exclusions, stream=sys.stderr)
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    except (TricountFetchError, ValueError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
@@ -151,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
         f"Expenses: {totals.get('expense_count', 0)} | "
         f"Total: {totals.get('total_spent_formatted', '0,00 €')}"
     )
+    _print_exclusions_summary(report.exclusions, stream=sys.stdout)
     return 0
 
 

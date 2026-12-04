@@ -15,11 +15,18 @@ from pathlib import Path
 
 from src import __version__, get_project_version
 from src.analytics import (
+    EXCLUSION_REASON_INACTIVE_STATUS,
+    EXCLUSION_REASON_INCOME,
+    EXCLUSION_REASON_OUTSIDE_PERIOD,
+    EXCLUSION_REASON_POSITIVE_AMOUNT,
+    EXCLUSION_REASON_REIMBURSEMENT,
+    EXCLUSION_REASON_ZERO_AMOUNT,
     EmptyPeriodError,
     _build_monthly,
     apply_aliases,
     build_wrapped_report,
     format_currency,
+    get_expense_exclusion_reason,
     is_valid_expense,
     load_aliases,
     normalize_description,
@@ -27,9 +34,15 @@ from src.analytics import (
 )
 from src.mock_data import generate_mock_tricount
 from src.models import (
+    SKIP_REASON_INVALID_AMOUNT,
+    SKIP_REASON_INVALID_DATE,
+    SKIP_REASON_MALFORMED_ENTRY,
+    SKIP_REASON_MISSING_AMOUNT,
+    SKIP_REASON_MISSING_DATE,
     Allocation,
     Expense,
     Participant,
+    SkippedEntry,
     TricountData,
     load_tricount_json,
     parse_tricount_json,
@@ -289,6 +302,127 @@ class TestModelsParsing(unittest.TestCase):
         self.assertEqual(len(loaded.expenses), 1)
         self.assertEqual(loaded.expenses[0].description, "Panadería")
         self.assertEqual(loaded.expenses[0].amount, Decimal("2.40"))
+        self.assertEqual(loaded.skipped_entries, ())
+
+    def test_parse_tricount_json_skips_invalid_entries_with_warnings(self) -> None:
+        """Verify malformed entries are skipped with privacy-safe warnings without aborting parsing."""
+        p1 = _make_membership("u-1", "Alex", numeric_id=101)
+        ghost_payer = _make_membership("u-ghost", "Fantasma", numeric_id=999)
+
+        valid_with_bad_alloc = _make_entry(
+            1,
+            "e-valid",
+            "Cena válida",
+            "-30.00",
+            "2026-05-10 20:00:00",
+            p1,
+            allocations=[
+                {
+                    "membership": p1,
+                    "amount": {"value": "bad-decimal", "currency": "EUR"},
+                    "type": "RATIO",
+                    "share_ratio": "not-an-int",
+                },
+                {
+                    "membership": p1,
+                    "amount": {"value": "-15.00", "currency": "EUR"},
+                    "type": "RATIO",
+                    "share_ratio": "bad-ratio",
+                },
+            ],
+        )
+        missing_amount_entry = {
+            "RegistryEntry": {
+                "id": 2,
+                "uuid": "e-no-amount",
+                "description": "SECRETO_SIN_IMPORTE",
+                "amount": {"currency": "EUR"},
+                "date": "2026-05-11 10:00:00",
+                "membership_owned": ghost_payer,
+            }
+        }
+        invalid_amount_entry = {
+            "RegistryEntry": {
+                "id": 3,
+                "uuid": "e-bad-amount",
+                "description": "SECRETO_IMPORTE_MAL",
+                "amount": {"value": "NaN", "currency": "EUR"},
+                "date": "2026-05-12 10:00:00",
+                "membership_owned": p1,
+            }
+        }
+        missing_date_entry = {
+            "RegistryEntry": {
+                "id": 4,
+                "uuid": "e-no-date",
+                "description": "SECRETO_SIN_FECHA",
+                "amount": {"value": "-12.00", "currency": "EUR"},
+                "date": "   ",
+                "membership_owned": p1,
+            }
+        }
+        invalid_date_entry = {
+            "RegistryEntry": {
+                "id": 5,
+                "uuid": "e-bad-date",
+                "description": "SECRETO_FECHA_MAL",
+                "amount": {"value": "-18.00", "currency": "EUR"},
+                "date": "not-a-valid-date",
+                "membership_owned": p1,
+            }
+        }
+
+        raw_payload = {
+            "Response": [
+                {
+                    "Registry": {
+                        "id": 77,
+                        "title": "Pruebas Tolerantes",
+                        "currency": "EUR",
+                        "memberships": [p1],
+                        "all_registry_entry": [
+                            None,
+                            valid_with_bad_alloc,
+                            missing_amount_entry,
+                            invalid_amount_entry,
+                            missing_date_entry,
+                            invalid_date_entry,
+                        ],
+                    }
+                }
+            ]
+        }
+
+        with self.assertLogs("src.models", level="WARNING") as logs:
+            parsed = parse_tricount_json(raw_payload)
+
+        self.assertEqual(len(parsed.expenses), 1)
+        self.assertEqual(parsed.expenses[0].id, "1")
+        self.assertEqual(len(parsed.expenses[0].allocations), 1)
+        self.assertEqual(parsed.expenses[0].allocations[0].amount, Decimal("15.00"))
+        self.assertIsNone(parsed.expenses[0].allocations[0].share_ratio)
+
+        # Payer from a skipped entry must not be added to participants.
+        self.assertEqual([p.id for p in parsed.participants], ["u-1"])
+
+        self.assertEqual(
+            [(s.index, s.entry_id, s.reason) for s in parsed.skipped_entries],
+            [
+                (0, None, SKIP_REASON_MALFORMED_ENTRY),
+                (2, "2", SKIP_REASON_MISSING_AMOUNT),
+                (3, "3", SKIP_REASON_INVALID_AMOUNT),
+                (4, "4", SKIP_REASON_MISSING_DATE),
+                (5, "5", SKIP_REASON_INVALID_DATE),
+            ],
+        )
+
+        # Warning logs must not leak raw expense descriptions.
+        joined_logs = "\n".join(logs.output)
+        self.assertNotIn("SECRETO_", joined_logs)
+
+        # Structural errors at root payload level still fail loudly.
+        with self.assertRaises(ValueError):
+            parse_tricount_json({"Response": []})
 
 
 class TestAnalytics(unittest.TestCase):
@@ -346,6 +480,142 @@ class TestAnalytics(unittest.TestCase):
             is_valid_expense(_make_expense(entry_type="SETTLEMENT", raw_amount="-10.00"))
         )
         self.assertFalse(is_valid_expense(_make_expense(raw_amount="0.00")))
+
+    def test_exclusion_reasons_and_report_exclusions_summary(self) -> None:
+        """Verify each exclusion reason is classified accurately and summarized on report/error."""
+        self.assertIsNone(get_expense_exclusion_reason(_make_expense(raw_amount="-10.00")))
+        self.assertEqual(
+            get_expense_exclusion_reason(_make_expense(status="DELETED", raw_amount="-10.00")),
+            EXCLUSION_REASON_INACTIVE_STATUS,
+        )
+        self.assertEqual(
+            get_expense_exclusion_reason(_make_expense(transaction_type="INCOME", raw_amount="20.00")),
+            EXCLUSION_REASON_INCOME,
+        )
+        self.assertEqual(
+            get_expense_exclusion_reason(_make_expense(transaction_type="BALANCE", raw_amount="-20.00")),
+            EXCLUSION_REASON_REIMBURSEMENT,
+        )
+        self.assertEqual(
+            get_expense_exclusion_reason(_make_expense(raw_amount="0.00")),
+            EXCLUSION_REASON_ZERO_AMOUNT,
+        )
+        self.assertEqual(
+            get_expense_exclusion_reason(
+                _make_expense(transaction_type="NORMAL", raw_amount="25.00")
+            ),
+            EXCLUSION_REASON_POSITIVE_AMOUNT,
+        )
+
+        data = TricountData(
+            id="t-excl",
+            title="Test Exclusiones",
+            currency="EUR",
+            emoji="🧾",
+            participants=(Participant(id="p1", name="Alex"),),
+            expenses=(
+                _make_expense(exp_id="1", raw_amount="-40.00", date_str="2026-06-10 12:00:00"),
+                _make_expense(exp_id="2", raw_amount="-15.00", date_str="2025-06-10 12:00:00"),
+                _make_expense(
+                    exp_id="3",
+                    raw_amount="12.50",
+                    transaction_type="NORMAL",
+                    date_str="2026-06-11 12:00:00",
+                ),
+                _make_expense(
+                    exp_id="4",
+                    raw_amount="-50.00",
+                    transaction_type="BALANCE",
+                    date_str="2026-06-12 12:00:00",
+                ),
+                _make_expense(
+                    exp_id="5",
+                    raw_amount="30.00",
+                    transaction_type="INCOME",
+                    date_str="2026-06-13 12:00:00",
+                ),
+                _make_expense(
+                    exp_id="6",
+                    raw_amount="-10.00",
+                    status="DELETED",
+                    date_str="2026-06-14 12:00:00",
+                ),
+                _make_expense(
+                    exp_id="7",
+                    raw_amount="0.00",
+                    date_str="2026-06-15 12:00:00",
+                ),
+            ),
+            skipped_entries=(
+                SkippedEntry(
+                    index=0,
+                    entry_id="90",
+                    reason=SKIP_REASON_MISSING_AMOUNT,
+                    detail="Missing 'amount.value'.",
+                ),
+                SkippedEntry(
+                    index=1,
+                    entry_id="91",
+                    reason=SKIP_REASON_INVALID_DATE,
+                    detail="Invalid or unparseable 'date'.",
+                ),
+            ),
+        )
+
+        report = build_wrapped_report(data, year=2026)
+        self.assertEqual(report.totals.expense_count, 1)
+        self.assertEqual(report.exclusions.parse_skipped, 2)
+        self.assertEqual(report.exclusions.filtered_invalid, 5)
+        self.assertEqual(report.exclusions.outside_period, 1)
+        self.assertEqual(report.exclusions.total_excluded, 8)
+
+        counts_by_reason = {item.reason: item.count for item in report.exclusions.by_reason}
+        self.assertEqual(
+            counts_by_reason,
+            {
+                SKIP_REASON_MISSING_AMOUNT: 1,
+                SKIP_REASON_INVALID_DATE: 1,
+                EXCLUSION_REASON_INACTIVE_STATUS: 1,
+                EXCLUSION_REASON_INCOME: 1,
+                EXCLUSION_REASON_REIMBURSEMENT: 1,
+                EXCLUSION_REASON_ZERO_AMOUNT: 1,
+                EXCLUSION_REASON_POSITIVE_AMOUNT: 1,
+                EXCLUSION_REASON_OUTSIDE_PERIOD: 1,
+            },
+        )
+        self.assertEqual(report.to_dict()["exclusions"]["total_excluded"], 8)
+
+        # When no valid expenses exist at all, EmptyPeriodError still exposes exclusions.
+        only_excluded = TricountData(
+            id="t-empty",
+            title="Solo Excluidas",
+            currency="EUR",
+            emoji=None,
+            participants=(Participant(id="p1", name="Alex"),),
+            expenses=(
+                _make_expense(
+                    exp_id="1",
+                    raw_amount="20.00",
+                    transaction_type="NORMAL",
+                    date_str="2026-06-10 12:00:00",
+                ),
+            ),
+            skipped_entries=(
+                SkippedEntry(
+                    index=0,
+                    entry_id="2",
+                    reason=SKIP_REASON_MISSING_AMOUNT,
+                    detail="Missing 'amount.value'.",
+                ),
+            ),
+        )
+        with self.assertRaises(EmptyPeriodError) as ctx:
+            build_wrapped_report(only_excluded, year=2026)
+        self.assertIsNotNone(ctx.exception.exclusions)
+        assert ctx.exception.exclusions is not None
+        self.assertEqual(ctx.exception.exclusions.total_excluded, 2)
+        self.assertEqual(ctx.exception.exclusions.parse_skipped, 1)
+        self.assertEqual(ctx.exception.exclusions.filtered_invalid, 1)
 
     def test_build_wrapped_report_exact_decimal_monthly_categories_habits(self) -> None:
         """Verify Decimal precision, 12 monthly buckets, categories, epic/smallest, weekdays, and streak."""
@@ -1225,6 +1495,165 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             self.assertNotEqual(bad_proc.returncode, 0)
             self.assertIn("2026", bad_proc.stderr)
             self.assertFalse(bad_html.exists())
+
+    def test_cli_tolerant_parsing_warnings_and_exclusion_summary(self) -> None:
+        """Verify CLI skips invalid entries with stderr warnings and prints an exclusion summary."""
+        p1 = _make_membership("u-1", "Alex")
+        raw_payload = {
+            "Response": [
+                {
+                    "Registry": {
+                        "id": 15,
+                        "title": "Demo Tolerante",
+                        "currency": "EUR",
+                        "memberships": [p1],
+                        "all_registry_entry": [
+                            _make_entry(1, "e-1", "Café", "-4.50", "2026-06-01 10:00:00", p1),
+                            {
+                                "RegistryEntry": {
+                                    "id": 2,
+                                    "uuid": "e-2",
+                                    "description": "SECRETO_SIN_AMOUNT",
+                                    "amount": {"currency": "EUR"},
+                                    "date": "2026-06-02 10:00:00",
+                                    "membership_owned": p1,
+                                }
+                            },
+                            {
+                                "RegistryEntry": {
+                                    "id": 3,
+                                    "uuid": "e-3",
+                                    "description": "SECRETO_FECHA_MALA",
+                                    "amount": {"value": "-10.00", "currency": "EUR"},
+                                    "date": "fecha-invalida",
+                                    "membership_owned": p1,
+                                }
+                            },
+                            _make_entry(
+                                4,
+                                "e-4",
+                                "Reembolso positivo normal",
+                                "15.00",
+                                "2026-06-03 10:00:00",
+                                p1,
+                                transaction_type="NORMAL",
+                            ),
+                            _make_entry(
+                                5,
+                                "e-5",
+                                "Liquidación",
+                                "-20.00",
+                                "2026-06-04 10:00:00",
+                                p1,
+                                transaction_type="BALANCE",
+                            ),
+                            _make_entry(
+                                6,
+                                "e-6",
+                                "Gasto 2025",
+                                "-12.00",
+                                "2025-06-05 10:00:00",
+                                p1,
+                            ),
+                        ],
+                    }
+                }
+            ]
+        }
+
+        all_invalid_payload = {
+            "Response": [
+                {
+                    "Registry": {
+                        "id": 16,
+                        "title": "Todo Inválido",
+                        "currency": "EUR",
+                        "memberships": [p1],
+                        "all_registry_entry": [
+                            {
+                                "RegistryEntry": {
+                                    "id": 10,
+                                    "uuid": "e-10",
+                                    "description": "SECRETO_UNICO",
+                                    "amount": {"currency": "EUR"},
+                                    "date": "2026-06-02 10:00:00",
+                                    "membership_owned": p1,
+                                }
+                            },
+                            _make_entry(
+                                11,
+                                "e-11",
+                                "Reembolso positivo sin INCOME",
+                                "22.00",
+                                "2026-06-03 10:00:00",
+                                p1,
+                                transaction_type="NORMAL",
+                            ),
+                        ],
+                    }
+                }
+            ]
+        }
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            sample_json = tmp_path / "tolerant.json"
+            sample_json.write_text(json.dumps(raw_payload), encoding="utf-8")
+            out_html = tmp_path / "tolerant.html"
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "build_wrapped.py",
+                    "--input",
+                    str(sample_json),
+                    "--year",
+                    "2026",
+                    "--output",
+                    str(out_html),
+                ],
+                cwd=PROJECT_ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertTrue(out_html.exists())
+            self.assertIn("Aviso: entrada #2 (id=2)", proc.stderr)
+            self.assertIn("Aviso: entrada #3 (id=3)", proc.stderr)
+            self.assertNotIn("SECRETO_", proc.stderr)
+            self.assertIn("Resumen de entradas excluidas (5):", proc.stdout)
+            self.assertIn("Entradas sin importe (amount.value): 1", proc.stdout)
+            self.assertIn("Entradas con fecha inválida (date): 1", proc.stdout)
+            self.assertIn("Importe positivo no marcado como INCOME/BALANCE", proc.stdout)
+            self.assertIn("Reembolsos / liquidaciones (BALANCE): 1", proc.stdout)
+            self.assertIn("Gastos válidos fuera del año seleccionado: 1", proc.stdout)
+
+            empty_json = tmp_path / "all_invalid.json"
+            empty_json.write_text(json.dumps(all_invalid_payload), encoding="utf-8")
+            empty_html = tmp_path / "empty.html"
+            empty_proc = subprocess.run(
+                [
+                    sys.executable,
+                    "build_wrapped.py",
+                    "--input",
+                    str(empty_json),
+                    "--year",
+                    "2026",
+                    "--output",
+                    str(empty_html),
+                ],
+                cwd=PROJECT_ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertNotEqual(empty_proc.returncode, 0)
+            self.assertFalse(empty_html.exists())
+            self.assertIn("Aviso: entrada #1 (id=10)", empty_proc.stderr)
+            self.assertIn("Resumen de entradas excluidas (2):", empty_proc.stderr)
+            self.assertIn("Importe positivo no marcado como INCOME/BALANCE", empty_proc.stderr)
+            self.assertNotIn("SECRETO_", empty_proc.stderr)
 
     def _assert_html_is_strictly_offline(self, html_text: str) -> None:
         """Verify rendered HTML shell contains no external assets, imports, or network calls."""

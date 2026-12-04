@@ -3,17 +3,36 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+logger = logging.getLogger(__name__)
+
 _DATETIME_FORMATS: tuple[str, ...] = (
     "%Y-%m-%d %H:%M:%S.%f",
     "%Y-%m-%d %H:%M:%S",
     "%Y-%m-%d",
 )
+
+SKIP_REASON_MALFORMED_ENTRY = "malformed_entry"
+SKIP_REASON_MISSING_AMOUNT = "missing_amount"
+SKIP_REASON_INVALID_AMOUNT = "invalid_amount"
+SKIP_REASON_MISSING_DATE = "missing_date"
+SKIP_REASON_INVALID_DATE = "invalid_date"
+
+
+@dataclass(frozen=True)
+class SkippedEntry:
+    """Record of a raw registry entry skipped during tolerant JSON parsing."""
+
+    index: int
+    entry_id: str | None
+    reason: str
+    detail: str
 
 
 @dataclass(frozen=True)
@@ -67,6 +86,7 @@ class TricountData:
     emoji: str | None
     participants: tuple[Participant, ...]
     expenses: tuple[Expense, ...]
+    skipped_entries: tuple[SkippedEntry, ...] = ()
 
 
 def _find_registry(raw_data: dict[str, Any]) -> dict[str, Any]:
@@ -149,13 +169,16 @@ def _parse_datetime(value: Any) -> datetime | None:
 
 
 def _parse_decimal(value: Any, *, field_name: str) -> Decimal:
-    """Parse a numeric or string monetary value into Decimal."""
+    """Parse a numeric or string monetary value into a finite Decimal."""
     if value is None or isinstance(value, bool):
         raise ValueError(f"Invalid or missing decimal value for {field_name}.")
     try:
-        return Decimal(str(value).strip())
+        parsed = Decimal(str(value).strip())
     except InvalidOperation as exc:
         raise ValueError(f"Invalid decimal value for {field_name}: {value!r}") from exc
+    if not parsed.is_finite():
+        raise ValueError(f"Non-finite decimal value for {field_name}: {value!r}")
+    return parsed
 
 
 def _parse_allocations(raw_allocations: Any) -> tuple[Allocation, ...]:
@@ -172,18 +195,32 @@ def _parse_allocations(raw_allocations: Any) -> tuple[Allocation, ...]:
 
         amount_obj = item.get("amount")
         if isinstance(amount_obj, dict) and amount_obj.get("value") is not None:
-            alloc_amount = abs(
-                _parse_decimal(
-                    amount_obj.get("value"),
-                    field_name="allocations[].amount.value",
+            try:
+                alloc_amount = abs(
+                    _parse_decimal(
+                        amount_obj.get("value"),
+                        field_name="allocations[].amount.value",
+                    )
                 )
-            )
+            except ValueError:
+                logger.warning(
+                    "Skipping malformed allocation amount for participant %s.",
+                    participant_id or "unknown",
+                )
+                continue
         else:
             alloc_amount = Decimal("0")
 
         allocation_type = str(item.get("type") or "")
         raw_ratio = item.get("share_ratio")
-        share_ratio = int(raw_ratio) if raw_ratio is not None else None
+        share_ratio: int | None
+        if raw_ratio is None or isinstance(raw_ratio, bool):
+            share_ratio = None
+        else:
+            try:
+                share_ratio = int(raw_ratio)
+            except (ValueError, TypeError):
+                share_ratio = None
 
         parsed.append(
             Allocation(
@@ -195,6 +232,39 @@ def _parse_allocations(raw_allocations: Any) -> tuple[Allocation, ...]:
         )
 
     return tuple(parsed)
+
+
+def _record_skipped_entry(
+    skipped_entries: list[SkippedEntry],
+    *,
+    index: int,
+    entry_id: str | None,
+    reason: str,
+    detail: str,
+) -> None:
+    """Append a SkippedEntry record and emit a privacy-safe warning log."""
+    skipped = SkippedEntry(
+        index=index,
+        entry_id=entry_id,
+        reason=reason,
+        detail=detail,
+    )
+    skipped_entries.append(skipped)
+    if entry_id:
+        logger.warning(
+            "Skipping registry entry #%d (id=%s): %s (%s)",
+            index + 1,
+            entry_id,
+            reason,
+            detail,
+        )
+    else:
+        logger.warning(
+            "Skipping registry entry #%d: %s (%s)",
+            index + 1,
+            reason,
+            detail,
+        )
 
 
 def parse_tricount_json(raw_data: dict[str, Any]) -> TricountData:
@@ -244,22 +314,62 @@ def parse_tricount_json(raw_data: dict[str, Any]) -> TricountData:
                 )
 
     expenses: list[Expense] = []
+    skipped_entries: list[SkippedEntry] = []
     raw_entries = registry.get("all_registry_entry")
     if isinstance(raw_entries, list):
-        for raw_entry in raw_entries:
+        for entry_index, raw_entry in enumerate(raw_entries):
             entry = _unwrap_entry(raw_entry)
             if not entry:
+                _record_skipped_entry(
+                    skipped_entries,
+                    index=entry_index,
+                    entry_id=None,
+                    reason=SKIP_REASON_MALFORMED_ENTRY,
+                    detail="Entry is empty or not a JSON object.",
+                )
                 continue
 
-            amount_obj = entry.get("amount")
-            if not isinstance(amount_obj, dict) or amount_obj.get("value") is None:
-                raise ValueError(
-                    f"Registry entry {entry.get('id')!r} is missing 'amount.value'."
-                )
-            raw_amount = _parse_decimal(
-                amount_obj.get("value"),
-                field_name="RegistryEntry.amount.value",
+            raw_entry_id = entry.get("id")
+            entry_id = (
+                str(raw_entry_id)
+                if raw_entry_id is not None
+                else str(entry.get("uuid") or "")
             )
+            entry_id_or_none = entry_id or None
+
+            amount_obj = entry.get("amount")
+            raw_amount_value = (
+                amount_obj.get("value") if isinstance(amount_obj, dict) else None
+            )
+            if (
+                not isinstance(amount_obj, dict)
+                or raw_amount_value is None
+                or (isinstance(raw_amount_value, str) and not raw_amount_value.strip())
+            ):
+                _record_skipped_entry(
+                    skipped_entries,
+                    index=entry_index,
+                    entry_id=entry_id_or_none,
+                    reason=SKIP_REASON_MISSING_AMOUNT,
+                    detail="Missing 'amount.value'.",
+                )
+                continue
+
+            try:
+                raw_amount = _parse_decimal(
+                    raw_amount_value,
+                    field_name="RegistryEntry.amount.value",
+                )
+            except ValueError:
+                _record_skipped_entry(
+                    skipped_entries,
+                    index=entry_index,
+                    entry_id=entry_id_or_none,
+                    reason=SKIP_REASON_INVALID_AMOUNT,
+                    detail="Invalid decimal in 'amount.value'.",
+                )
+                continue
+
             amount = abs(raw_amount)
             entry_currency_raw = amount_obj.get("currency")
             entry_currency = (
@@ -268,12 +378,27 @@ def parse_tricount_json(raw_data: dict[str, Any]) -> TricountData:
                 else registry_currency
             )
 
-            expense_date = _parse_datetime(entry.get("date"))
-            if expense_date is None:
-                raise ValueError(
-                    f"Registry entry {entry.get('id')!r} has invalid or missing 'date': "
-                    f"{entry.get('date')!r}"
+            raw_date = entry.get("date")
+            if raw_date is None or (isinstance(raw_date, str) and not raw_date.strip()):
+                _record_skipped_entry(
+                    skipped_entries,
+                    index=entry_index,
+                    entry_id=entry_id_or_none,
+                    reason=SKIP_REASON_MISSING_DATE,
+                    detail="Missing 'date'.",
                 )
+                continue
+
+            expense_date = _parse_datetime(raw_date)
+            if expense_date is None:
+                _record_skipped_entry(
+                    skipped_entries,
+                    index=entry_index,
+                    entry_id=entry_id_or_none,
+                    reason=SKIP_REASON_INVALID_DATE,
+                    detail="Invalid or unparseable 'date'.",
+                )
+                continue
             created_date = _parse_datetime(entry.get("created"))
 
             owner = _unwrap_membership(entry.get("membership_owned"))
@@ -293,12 +418,6 @@ def parse_tricount_json(raw_data: dict[str, Any]) -> TricountData:
                         status=owner_status,
                     )
 
-            raw_entry_id = entry.get("id")
-            entry_id = (
-                str(raw_entry_id)
-                if raw_entry_id is not None
-                else str(entry.get("uuid") or "")
-            )
             entry_uuid = str(entry.get("uuid") or "")
             description = str(entry.get("description") or "").strip()
             status = str(entry.get("status") or "ACTIVE").strip() or "ACTIVE"
@@ -341,6 +460,7 @@ def parse_tricount_json(raw_data: dict[str, Any]) -> TricountData:
         emoji=emoji,
         participants=tuple(participants_by_id.values()),
         expenses=tuple(expenses),
+        skipped_entries=tuple(skipped_entries),
     )
 
 
