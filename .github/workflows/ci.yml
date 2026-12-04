@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test & Version Sync
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Sync dependencies
+        run: uv sync --frozen
+
+      - name: Verify version synchronization
+        run: |
+          uv run python -c "
+          import re
+          import tomllib
+          from pathlib import Path
+          from src import __version__, get_project_version
+
+          pyproject_version = tomllib.loads(Path('pyproject.toml').read_text(encoding='utf-8'))['project']['version']
+          lock_data = tomllib.loads(Path('uv.lock').read_text(encoding='utf-8'))
+          locked_versions = [
+              pkg['version']
+              for pkg in lock_data.get('package', [])
+              if pkg.get('name') == 'tricount-wrapped'
+          ]
+
+          assert re.fullmatch(r'\d+\.\d+\.\d+', pyproject_version), f'Invalid SemVer: {pyproject_version}'
+          assert __version__ == pyproject_version, f'src.__version__ ({__version__}) != pyproject.toml ({pyproject_version})'
+          assert get_project_version() == pyproject_version, f'get_project_version() ({get_project_version()}) != pyproject.toml ({pyproject_version})'
+          assert locked_versions == [pyproject_version], f'uv.lock ({locked_versions}) != pyproject.toml ({pyproject_version})'
+          print(f'Version synchronized: {pyproject_version}')
+          "
+
+      - name: Run unit test suite
+        run: uv run python -m unittest discover -s tests -v
