@@ -172,3 +172,7 @@ Run the unit and integration test suite with `uv`:
 ```bash
 uv run python -m unittest discover -s tests -v
 ```
+
+## Licencia
+
+Distribuido bajo la licencia MIT. Consulta el archivo [LICENSE](LICENSE).
