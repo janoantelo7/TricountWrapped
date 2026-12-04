@@ -22,40 +22,43 @@ _EXCLUDED_ENTRY_TYPES = frozenset({"BALANCE", "REIMBURSEMENT", "SETTLEMENT", "IN
 _GENERIC_OTHER_CATEGORIES = frozenset({"OTHER", "GENERAL", "UNCATEGORIZED", ""})
 
 _CATEGORY_LABELS: dict[str, str] = {
-    "FOOD_AND_DRINK": "Comida y bebida",
-    "FOOD": "Comida y bebida",
+    "FOOD_AND_DRINK": "Restaurantes y bares",
+    "FOOD": "Restaurantes y bares",
     "RESTAURANTS": "Restaurantes y bares",
-    "GROCERIES": "Supermercado",
+    "GROCERIES": "Comestibles",
     "TRANSPORT": "Transporte",
-    "TRAVEL": "Viajes",
-    "ENTERTAINMENT": "Ocio y planes",
+    "TRAVEL": "Alojamiento",
+    "ENTERTAINMENT": "Entretenimiento",
     "SHOPPING": "Compras",
     "ACCOMMODATION": "Alojamiento",
-    "HOUSING": "Hogar",
-    "HOME": "Hogar",
-    "RENT": "Alquiler",
-    "UTILITIES": "Facturas y suministros",
-    "BILLS": "Facturas",
-    "HEALTH": "Salud",
-    "HEALTHCARE": "Salud",
-    "PHARMACY": "Salud",
+    "HOUSING": "Alquiler y cargos",
+    "HOME": "Alquiler y cargos",
+    "RENT": "Alquiler y cargos",
+    "UTILITIES": "Alquiler y cargos",
+    "BILLS": "Alquiler y cargos",
+    "BILLING": "Alquiler y cargos",
+    "HEALTH": "Asistencia sanitaria",
+    "HEALTHCARE": "Asistencia sanitaria",
+    "PHARMACY": "Asistencia sanitaria",
     "SPORTS": "Deporte",
     "GIFTS": "Regalos",
     "SUBSCRIPTIONS": "Suscripciones",
     "EDUCATION": "Educación",
     "PETS": "Mascotas",
-    "PERSONAL_CARE": "Cuidado personal",
+    "PERSONAL_CARE": "Asistencia sanitaria",
+    "FINANCE": "Seguros",
     "INSURANCE": "Seguros",
+    "ADMINISTRATION": "Seguros",
     "TAXES": "Impuestos",
     "CHILDCARE": "Familia",
     "SERVICES": "Servicios",
     "ELECTRONICS": "Electrónica",
     "CLOTHING": "Ropa",
     "FUEL": "Combustible",
-    "CULTURE": "Cultura",
-    "OTHER": "Otros",
-    "GENERAL": "Otros",
-    "UNCATEGORIZED": "Otros",
+    "CULTURE": "Entretenimiento",
+    "OTHER": "Otro",
+    "GENERAL": "Otro",
+    "UNCATEGORIZED": "Otro",
 }
 
 _CURRENCY_SYMBOLS: dict[str, str] = {
@@ -810,20 +813,20 @@ def resolve_expense_category(
             bucket_key = normalize_description(aliased) or norm
         else:
             display_label = _capitalize_readable(raw_custom)
-            bucket_key = norm or "otros"
+            bucket_key = norm or "otro"
         return bucket_key, display_label, False
 
     raw_cat = " ".join((expense.category or "").split())
     upper_cat = raw_cat.upper()
     if upper_cat in _GENERIC_OTHER_CATEGORIES:
-        return "__generic_other__", "Otros", True
+        return "__generic_other__", "Otro", True
 
     if upper_cat in _CATEGORY_LABELS:
         label = _CATEGORY_LABELS[upper_cat]
         return normalize_description(label), label, False
 
     label = _capitalize_readable(raw_cat.replace("_", " "))
-    return normalize_description(label) or "otros", label, False
+    return normalize_description(label) or "otro", label, False
 
 
 def _build_categories(
@@ -852,8 +855,8 @@ def _build_categories(
             continue
 
         if bucket_key == "__generic_other__":
-            resolved_key = "otros"
-            display_label = "Otros"
+            resolved_key = "otro"
+            display_label = "Otro"
         else:
             resolved_key = bucket_key
             display_label = label_counts[bucket_key].most_common(1)[0][0]
@@ -1061,7 +1064,7 @@ def _build_summary(
     else:
         archetype_title = (
             "Los Foodies Inversores"
-            if top_category.key in {"comida y bebida", "restaurantes y bares", "supermercado"}
+            if top_category.key in {"restaurantes y bares", "comestibles", "comida y bebida", "supermercado"}
             else "Socios de Planes"
         )
         archetype_subtitle = (

@@ -22,6 +22,7 @@ from src.analytics import (
     is_valid_expense,
     load_aliases,
     normalize_description,
+    resolve_expense_category,
 )
 from src.mock_data import generate_mock_tricount
 from src.models import (
@@ -512,13 +513,15 @@ class TestAnalytics(unittest.TestCase):
         by_frequency = payload["categories"]["by_frequency"]
         self.assertEqual(len(by_amount), 5)
         self.assertEqual(len(by_frequency), 5)
-        self.assertNotIn("Otros", [c["display_label"] for c in by_amount])
-        self.assertNotIn("Otros", [c["display_label"] for c in by_frequency])
-        self.assertEqual(by_amount[0]["display_label"], "Viajes")
+        self.assertNotIn("Otro", [c["display_label"] for c in by_amount])
+        self.assertNotIn("Otro", [c["display_label"] for c in by_frequency])
+        self.assertEqual(by_amount[0]["display_label"], "Alojamiento")
         self.assertEqual(by_amount[0]["total"], 560.0)
         # Percentage uses full period total_spent (857.30), including the 100 EUR OTHER entry.
         self.assertAlmostEqual(by_amount[0]["total_pct"], 65.32, places=2)
-        self.assertEqual(by_frequency[0]["display_label"], "Comida y bebida")
+        self.assertIn("Comestibles", [c["display_label"] for c in by_amount])
+        self.assertIn("Entretenimiento", [c["display_label"] for c in by_amount])
+        self.assertEqual(by_frequency[0]["display_label"], "Restaurantes y bares")
         self.assertEqual(by_frequency[0]["count"], 3)
         self.assertAlmostEqual(by_frequency[0]["count_pct"], 30.0, places=2)
 
@@ -528,7 +531,7 @@ class TestAnalytics(unittest.TestCase):
             [e["description"] for e in payload["epic_expenses"]],
             ["Vuelo Roma", "Hotel Roma", "Varios sin etiqueta"],
         )
-        self.assertEqual(payload["epic_expenses"][0]["category"], "Viajes")
+        self.assertEqual(payload["epic_expenses"][0]["category"], "Alojamiento")
         self.assertEqual([e["rank"] for e in payload["epic_expenses"]], [1, 2, 3])
 
         # Smallest expense
@@ -546,7 +549,7 @@ class TestAnalytics(unittest.TestCase):
         # Summary: exactly 4 highlights, including "Categoría top" (ranked by frequency)
         self.assertEqual(len(payload["summary"]["highlights"]), 4)
         self.assertEqual(payload["summary"]["highlights"][2]["label"], "Categoría top")
-        self.assertEqual(payload["summary"]["highlights"][2]["value"], "Comida y bebida (3x)")
+        self.assertEqual(payload["summary"]["highlights"][2]["value"], "Restaurantes y bares (3x)")
         self.assertTrue(payload["summary"]["archetype_title"])
         self.assertTrue(payload["summary"]["archetype_subtitle"])
 
@@ -565,7 +568,7 @@ class TestAnalytics(unittest.TestCase):
                 description="Compra 2",
                 raw_amount="-20.00",
                 category="OTHER",
-                category_custom="  supermercado ",
+                category_custom="  comestibles ",
             ),
             _make_expense(
                 exp_id="3",
@@ -598,12 +601,28 @@ class TestAnalytics(unittest.TestCase):
         by_amount = report.to_dict()["categories"]["by_amount"]
 
         self.assertEqual(len(by_amount), 2)
-        self.assertEqual(by_amount[0]["display_label"], "Supermercado")
+        self.assertEqual(by_amount[0]["display_label"], "Comestibles")
         self.assertEqual(by_amount[0]["total"], 60.0)
         self.assertEqual(by_amount[0]["count"], 2)
         self.assertEqual(by_amount[1]["display_label"], "Mascotas")
         self.assertEqual(by_amount[1]["total"], 50.0)
         self.assertEqual(by_amount[1]["count"], 2)
+
+        # Standard TRAVEL maps to "Alojamiento" while custom category_custom="Viaje 🛫" stays separate.
+        _, std_travel_label, _ = resolve_expense_category(
+            _make_expense(exp_id="5", description="Hotel", raw_amount="-100.00", category="TRAVEL")
+        )
+        _, custom_travel_label, _ = resolve_expense_category(
+            _make_expense(
+                exp_id="6",
+                description="Vuelo",
+                raw_amount="-120.00",
+                category="TRAVEL",
+                category_custom="Viaje 🛫",
+            )
+        )
+        self.assertEqual(std_travel_label, "Alojamiento")
+        self.assertEqual(custom_travel_label, "Viaje 🛫")
 
         # Fallback when ALL valid expenses in the period are generic OTHER.
         only_other_data = TricountData(
@@ -620,12 +639,12 @@ class TestAnalytics(unittest.TestCase):
         other_report = build_wrapped_report(only_other_data, year=2026)
         other_cats = other_report.to_dict()["categories"]
         self.assertEqual(len(other_cats["by_amount"]), 1)
-        self.assertEqual(other_cats["by_amount"][0]["display_label"], "Otros")
+        self.assertEqual(other_cats["by_amount"][0]["display_label"], "Otro")
         self.assertEqual(other_cats["by_amount"][0]["total"], 20.0)
         self.assertEqual(other_cats["by_amount"][0]["total_pct"], 100.0)
         self.assertEqual(
             other_report.to_dict()["summary"]["highlights"][2]["value"],
-            "Otros (2x)",
+            "Otro (2x)",
         )
 
     def test_empty_period_error_lists_available_years(self) -> None:
@@ -686,7 +705,7 @@ class TestMockAndRendererAndCli(unittest.TestCase):
         self.assertEqual(embedded_json["meta"]["title"], payload["meta"]["title"])
         self.assertEqual(embedded_json["totals"]["expense_count"], payload["totals"]["expense_count"])
         self.assertIn("categories", embedded_json)
-        self.assertNotIn("Otros", [c["display_label"] for c in embedded_json["categories"]["by_amount"]])
+        self.assertNotIn("Otro", [c["display_label"] for c in embedded_json["categories"]["by_amount"]])
 
         # Verify 8 slides, Slide 6 default active POR VECES tab (first), and Canvas PNG export logic.
         self.assertEqual(len(re.findall(r'data-slide=["\']\d+["\']', html_text)), 8)
