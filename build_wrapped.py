@@ -101,7 +101,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--mock",
         action="store_true",
-        help="Generate deterministic mock couple expenses without calling the API or reading --input.",
+        help="Generate deterministic mock shared expenses without calling the API or reading --input.",
+    )
+    parser.add_argument(
+        "--mock-participants",
+        type=int,
+        default=2,
+        help="Number of participants to generate in --mock mode (default: 2; e.g. 3 for group demo).",
     )
     parser.add_argument(
         "--output",
@@ -123,7 +129,10 @@ def _load_source_data(
         if url_or_key is not None:
             raise ValueError("--mock cannot be used together with --url or --key.")
         mock_year = None if parsed_year == "all" else parsed_year
-        return generate_mock_tricount(year=mock_year)
+        return generate_mock_tricount(
+            year=mock_year,
+            participants_count=args.mock_participants,
+        )
 
     if url_or_key is not None:
         fetch_tricount_data(url_or_key, args.input)

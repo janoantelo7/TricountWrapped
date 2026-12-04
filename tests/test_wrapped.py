@@ -127,6 +127,7 @@ def _make_expense(
     category: str = "FOOD",
     category_custom: str | None = None,
     currency: str = "EUR",
+    allocations: tuple[Allocation, ...] = (),
 ) -> Expense:
     """Create a domain Expense object for analytics unit tests."""
     raw = Decimal(raw_amount)
@@ -146,7 +147,7 @@ def _make_expense(
         transaction_type=transaction_type,
         category=category,
         category_custom=category_custom,
-        allocations=(),
+        allocations=allocations,
     )
 
 
@@ -1246,6 +1247,235 @@ class TestAnalytics(unittest.TestCase):
         )
         self.assertTrue(all(m.year == 2026 for m in empty_targeted.months))
 
+    def test_multi_participant_rivalry_tagline_and_archetype(self) -> None:
+        """Verify rivalry tie detection, archetype, and 0-payment members work for N>2 participants."""
+        participants = (
+            Participant(id="p1", name="Alex"),
+            Participant(id="p2", name="Lucía"),
+            Participant(id="p3", name="Marcos"),
+        )
+
+        # Case 1: 49% / 49% / 2% must NOT trigger a tie tagline or balanced archetype.
+        skewed = TricountData(
+            id="t-skew",
+            title="Viaje 3",
+            currency="EUR",
+            emoji="✈️",
+            participants=participants,
+            expenses=(
+                _make_expense(
+                    exp_id="1",
+                    raw_amount="-49.00",
+                    date_str="2026-04-10 12:00:00",
+                    payer_id="p1",
+                    payer_name="Alex",
+                ),
+                _make_expense(
+                    exp_id="2",
+                    raw_amount="-49.00",
+                    date_str="2026-04-11 12:00:00",
+                    payer_id="p2",
+                    payer_name="Lucía",
+                ),
+                _make_expense(
+                    exp_id="3",
+                    raw_amount="-2.00",
+                    date_str="2026-04-12 12:00:00",
+                    payer_id="p3",
+                    payer_name="Marcos",
+                ),
+            ),
+        )
+        skewed_report = build_wrapped_report(skewed, year=2026)
+        self.assertEqual(len(skewed_report.rivalry.payers), 3)
+        self.assertNotIn("Empate técnico", skewed_report.rivalry.tagline)
+        self.assertNotEqual(skewed_report.summary.archetype_title, "Equipo 50/50 de Manual")
+        self.assertNotEqual(skewed_report.summary.archetype_title, "Reparto Equilibrado de Manual")
+
+        # Case 2: Balanced 3-way split (34% / 33% / 33%) triggers group tie & balanced archetype.
+        balanced = TricountData(
+            id="t-bal",
+            title="Piso 3",
+            currency="EUR",
+            emoji="🏠",
+            participants=participants,
+            expenses=(
+                _make_expense(
+                    exp_id="1",
+                    raw_amount="-34.00",
+                    date_str="2026-05-01 12:00:00",
+                    payer_id="p1",
+                    payer_name="Alex",
+                ),
+                _make_expense(
+                    exp_id="2",
+                    raw_amount="-33.00",
+                    date_str="2026-05-02 12:00:00",
+                    payer_id="p2",
+                    payer_name="Lucía",
+                ),
+                _make_expense(
+                    exp_id="3",
+                    raw_amount="-33.00",
+                    date_str="2026-05-03 12:00:00",
+                    payer_id="p3",
+                    payer_name="Marcos",
+                ),
+            ),
+        )
+        balanced_report = build_wrapped_report(balanced, year=2026)
+        self.assertIn("Empate técnico entre los 3", balanced_report.rivalry.tagline)
+        self.assertEqual(balanced_report.summary.archetype_title, "Reparto Equilibrado de Manual")
+        self.assertIn("34% / 33% / 33%", balanced_report.summary.archetype_subtitle)
+
+        # Case 3: Active participant who paid 0 times in a 4-person group is still included.
+        four_group = TricountData(
+            id="t-four",
+            title="Escapada 4",
+            currency="EUR",
+            emoji="🏔️",
+            participants=(
+                Participant(id="p1", name="Alex"),
+                Participant(id="p2", name="Lucía"),
+                Participant(id="p3", name="Marcos"),
+                Participant(id="p4", name="Elena"),
+            ),
+            expenses=(
+                _make_expense(
+                    exp_id="1",
+                    raw_amount="-60.00",
+                    date_str="2026-07-01 12:00:00",
+                    payer_id="p1",
+                    payer_name="Alex",
+                ),
+                _make_expense(
+                    exp_id="2",
+                    raw_amount="-40.00",
+                    date_str="2026-07-02 12:00:00",
+                    payer_id="p2",
+                    payer_name="Lucía",
+                ),
+            ),
+        )
+        four_report = build_wrapped_report(four_group, year=2026)
+        self.assertEqual(len(four_report.rivalry.payers), 4)
+        by_name = {p.name: p for p in four_report.rivalry.payers}
+        self.assertEqual(by_name["Marcos"].count, 0)
+        self.assertEqual(by_name["Elena"].total, Decimal("0.00"))
+
+    def test_real_balances_and_who_owes_whom_settlements(self) -> None:
+        """Verify Decimal real balances and minimal who-owes-whom settlements from Allocations."""
+        participants = (
+            Participant(id="p1", name="Alex"),
+            Participant(id="p2", name="Lucía"),
+            Participant(id="p3", name="Marcos"),
+        )
+        # Expense 1: Alex pays 90.00, split 30 / 30 / 30
+        # Expense 2: Lucía pays 30.00, split 10 / 10 / 10
+        # Expense 3: Alex pays 20.00, ratio-only 1:1 between Alex and Marcos (10 / 0 / 10)
+        # Paid: Alex=110.00, Lucía=30.00, Marcos=0.00
+        # Owed: Alex=50.00, Lucía=40.00, Marcos=50.00
+        # Net:  Alex=+60.00, Lucía=-10.00, Marcos=-50.00 -> Transfers: Marcos->Alex 50.00, Lucía->Alex 10.00
+        data = TricountData(
+            id="t-bal-real",
+            title="Cuentas Reales",
+            currency="EUR",
+            emoji="💶",
+            participants=participants,
+            expenses=(
+                _make_expense(
+                    exp_id="1",
+                    description="Cena grupo",
+                    raw_amount="-90.00",
+                    date_str="2026-06-01 21:00:00",
+                    payer_id="p1",
+                    payer_name="Alex",
+                    allocations=(
+                        Allocation(participant_id="p1", amount=Decimal("30.00"), allocation_type="AMOUNT"),
+                        Allocation(participant_id="p2", amount=Decimal("30.00"), allocation_type="AMOUNT"),
+                        Allocation(participant_id="p3", amount=Decimal("30.00"), allocation_type="AMOUNT"),
+                    ),
+                ),
+                _make_expense(
+                    exp_id="2",
+                    description="Desayuno",
+                    raw_amount="-30.00",
+                    date_str="2026-06-02 10:00:00",
+                    payer_id="p2",
+                    payer_name="Lucía",
+                    allocations=(
+                        Allocation(participant_id="p1", amount=Decimal("10.00"), allocation_type="AMOUNT"),
+                        Allocation(participant_id="p2", amount=Decimal("10.00"), allocation_type="AMOUNT"),
+                        Allocation(participant_id="p3", amount=Decimal("10.00"), allocation_type="AMOUNT"),
+                    ),
+                ),
+                _make_expense(
+                    exp_id="3",
+                    description="Taxi compartido",
+                    raw_amount="-20.00",
+                    date_str="2026-06-03 23:00:00",
+                    payer_id="p1",
+                    payer_name="Alex",
+                    allocations=(
+                        Allocation(participant_id="p1", amount=Decimal("0"), allocation_type="RATIO", share_ratio=1),
+                        Allocation(participant_id="p3", amount=Decimal("0"), allocation_type="RATIO", share_ratio=1),
+                    ),
+                ),
+            ),
+        )
+
+        report = build_wrapped_report(data, year=2026)
+        balances = report.balances
+        self.assertTrue(balances.has_allocations)
+        self.assertEqual(balances.covered_expense_count, 3)
+        self.assertEqual(balances.total_expense_count, 3)
+
+        by_id = {item.id: item for item in balances.participants}
+        self.assertEqual(by_id["p1"].paid, Decimal("110.00"))
+        self.assertEqual(by_id["p1"].owed, Decimal("50.00"))
+        self.assertEqual(by_id["p1"].net_balance, Decimal("60.00"))
+        self.assertEqual(by_id["p1"].net_balance_formatted, "+60,00 €")
+
+        self.assertEqual(by_id["p2"].paid, Decimal("30.00"))
+        self.assertEqual(by_id["p2"].owed, Decimal("40.00"))
+        self.assertEqual(by_id["p2"].net_balance, Decimal("-10.00"))
+        self.assertEqual(by_id["p2"].net_balance_formatted, "-10,00 €")
+
+        self.assertEqual(by_id["p3"].paid, Decimal("0.00"))
+        self.assertEqual(by_id["p3"].owed, Decimal("50.00"))
+        self.assertEqual(by_id["p3"].net_balance, Decimal("-50.00"))
+        self.assertEqual(by_id["p3"].net_balance_formatted, "-50,00 €")
+
+        # Net balances must sum to zero exactly.
+        self.assertEqual(
+            sum((item.net_balance for item in balances.participants), Decimal("0.00")),
+            Decimal("0.00"),
+        )
+
+        self.assertEqual(
+            [(t.from_name, t.to_name, t.amount) for t in balances.settlements],
+            [
+                ("Marcos", "Alex", Decimal("50.00")),
+                ("Lucía", "Alex", Decimal("10.00")),
+            ],
+        )
+
+        # Expenses without allocations report has_allocations=False cleanly.
+        no_alloc_data = TricountData(
+            id="t-no-alloc",
+            title="Sin Repartos",
+            currency="EUR",
+            emoji=None,
+            participants=participants[:2],
+            expenses=(
+                _make_expense(exp_id="1", raw_amount="-25.00", date_str="2026-06-01 12:00:00"),
+            ),
+        )
+        no_alloc_report = build_wrapped_report(no_alloc_data, year=2026)
+        self.assertFalse(no_alloc_report.balances.has_allocations)
+        self.assertEqual(no_alloc_report.balances.participants, ())
+        self.assertEqual(no_alloc_report.balances.settlements, ())
+
 
 class TestMockAndRendererAndCli(unittest.TestCase):
     """Integration tests covering mock data, HTML rendering, and CLI behavior."""
@@ -1301,6 +1531,74 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             html_text,
         )
         self.assertIn(f'<span id="s8-version">v{__version__}</span>', html_text)
+
+    def test_mock_group_three_participants_and_cli_rendering(self) -> None:
+        """Verify 3-participant mock generation, real balances, and CLI --mock-participants 3."""
+        with self.assertRaises(ValueError):
+            generate_mock_tricount(year=2026, participants_count=0)
+
+        mock_group = generate_mock_tricount(year=2026, seed=42, participants_count=3)
+        self.assertEqual([p.name for p in mock_group.participants], ["Alex", "Lucía", "Marcos"])
+        # Every expense's allocations must sum to the exact expense amount.
+        for exp in mock_group.expenses:
+            alloc_sum = sum((a.amount for a in exp.allocations), Decimal("0.00"))
+            self.assertEqual(alloc_sum, exp.amount)
+
+        report = build_wrapped_report(mock_group, year=2026)
+        self.assertEqual(len(report.meta.participants), 3)
+        self.assertEqual(len(report.rivalry.payers), 3)
+        self.assertTrue(report.balances.has_allocations)
+        self.assertEqual(len(report.balances.participants), 3)
+        self.assertEqual(
+            sum((b.net_balance for b in report.balances.participants), Decimal("0.00")),
+            Decimal("0.00"),
+        )
+        self.assertGreaterEqual(len(report.balances.settlements), 1)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            out_html = Path(tmp_dir) / "group_mock.html"
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "build_wrapped.py",
+                    "--mock",
+                    "--mock-participants",
+                    "3",
+                    "--year",
+                    "2026",
+                    "--output",
+                    str(out_html),
+                ],
+                cwd=PROJECT_ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertTrue(out_html.exists())
+            html_text = out_html.read_text(encoding="utf-8")
+
+        self._assert_html_is_strictly_offline(html_text)
+        self.assertEqual(len(re.findall(r'data-slide=["\']\d+["\']', html_text)), 8)
+        self.assertIn('id="s3-tab-payers"', html_text)
+        self.assertIn('id="s3-tab-balances"', html_text)
+        self.assertIn('id="s3-balances-panel"', html_text)
+        self.assertIn('id="s1-edition"', html_text)
+        self.assertIn('id="s8-seal-top"', html_text)
+        self.assertIn('id="s8-footer-tag"', html_text)
+        self.assertIn("function getParticipantCopy(", html_text)
+        self.assertIn("function renderSlide3Balances(", html_text)
+
+        match = re.search(
+            r'<script\s+id=["\']wrapped-data["\']\s+type=["\']application/json["\']>(.*?)</script>',
+            html_text,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match)
+        embedded = json.loads(match.group(1))
+        self.assertEqual(embedded["meta"]["participants"], ["Alex", "Lucía", "Marcos"])
+        self.assertTrue(embedded["balances"]["has_allocations"])
+        self.assertEqual(len(embedded["balances"]["participants"]), 3)
 
     def test_project_version_single_source_and_cli_flag(self) -> None:
         """Verify src.__version__ matches pyproject.toml, uv.lock, and build_wrapped.py --version."""

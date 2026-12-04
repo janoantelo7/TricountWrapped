@@ -512,6 +512,83 @@ class ExclusionsSummary:
         }
 
 
+@dataclass(frozen=True)
+class ParticipantBalance:
+    """Real expense balance for a single participant derived from Allocations."""
+
+    id: str
+    name: str
+    paid: Decimal
+    paid_formatted: str
+    owed: Decimal
+    owed_formatted: str
+    net_balance: Decimal
+    net_balance_formatted: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "paid": float(self.paid),
+            "paid_formatted": self.paid_formatted,
+            "owed": float(self.owed),
+            "owed_formatted": self.owed_formatted,
+            "net_balance": float(self.net_balance),
+            "net_balance_formatted": self.net_balance_formatted,
+        }
+
+
+@dataclass(frozen=True)
+class SettlementTransfer:
+    """Suggested settlement transfer from a debtor to a creditor."""
+
+    from_id: str
+    from_name: str
+    to_id: str
+    to_name: str
+    amount: Decimal
+    amount_formatted: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "from_id": self.from_id,
+            "from_name": self.from_name,
+            "to_id": self.to_id,
+            "to_name": self.to_name,
+            "amount": float(self.amount),
+            "amount_formatted": self.amount_formatted,
+        }
+
+
+@dataclass(frozen=True)
+class BalancesReport:
+    """Real participant balances and simplified who-owes-whom settlements."""
+
+    has_allocations: bool
+    covered_expense_count: int
+    total_expense_count: int
+    participants: tuple[ParticipantBalance, ...]
+    settlements: tuple[SettlementTransfer, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "has_allocations": self.has_allocations,
+            "covered_expense_count": self.covered_expense_count,
+            "total_expense_count": self.total_expense_count,
+            "participants": [item.to_dict() for item in self.participants],
+            "settlements": [item.to_dict() for item in self.settlements],
+        }
+
+
+_EMPTY_BALANCES = BalancesReport(
+    has_allocations=False,
+    covered_expense_count=0,
+    total_expense_count=0,
+    participants=(),
+    settlements=(),
+)
+
+
 _EMPTY_EXCLUSIONS = ExclusionsSummary(
     total_excluded=0,
     parse_skipped=0,
@@ -535,6 +612,7 @@ class WrappedReport:
     habits: HabitsReport
     summary: SummaryReport
     exclusions: ExclusionsSummary = _EMPTY_EXCLUSIONS
+    balances: BalancesReport = _EMPTY_BALANCES
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the complete report into a JSON-compatible dictionary."""
@@ -549,6 +627,7 @@ class WrappedReport:
             "habits": self.habits.to_dict(),
             "summary": self.summary.to_dict(),
             "exclusions": self.exclusions.to_dict(),
+            "balances": self.balances.to_dict(),
         }
 
 
@@ -684,6 +763,15 @@ def format_currency(amount: Decimal, currency: str) -> str:
     return f"{sign}{es_formatted} {symbol}"
 
 
+def format_signed_currency(amount: Decimal, currency: str) -> str:
+    """Format a Decimal monetary balance with explicit '+' for positive amounts."""
+    quantized = _quantize(amount)
+    formatted = format_currency(quantized, currency)
+    if quantized > ZERO:
+        return f"+{formatted}"
+    return formatted
+
+
 def _format_short_date(target_date: date) -> str:
     """Format a date as a compact Spanish label such as '4 ago 2026'."""
     short_month = _MONTH_LABELS[target_date.month][0].lower()
@@ -738,14 +826,19 @@ def _build_participants_list(
     expenses: list[Expense],
 ) -> tuple[str, ...]:
     """Return ordered participant display names relevant to the Tricount."""
-    active_payer_ids = {exp.payer_id for exp in expenses}
+    referenced_ids: set[str] = {exp.payer_id for exp in expenses if exp.payer_id}
+    for exp in expenses:
+        for alloc in exp.allocations:
+            if alloc.participant_id:
+                referenced_ids.add(alloc.participant_id)
+
     names: list[str] = []
     seen_ids: set[str] = set()
 
     for participant in participants:
         if participant.id in seen_ids:
             continue
-        if participant.status.strip().upper() == "ACTIVE" or participant.id in active_payer_ids:
+        if participant.status.strip().upper() == "ACTIVE" or participant.id in referenced_ids:
             names.append(participant.name.strip() or "Participante")
             seen_ids.add(participant.id)
 
@@ -779,7 +872,7 @@ def _build_rivalry(
     total_spent: Decimal,
     currency: str,
 ) -> RivalryReport:
-    """Build payer comparison statistics and couple rivalry tagline."""
+    """Build payer comparison statistics and N-participant rivalry tagline."""
     participant_names: dict[str, str] = {
         p.id: (p.name.strip() or "Participante") for p in participants
     }
@@ -794,15 +887,23 @@ def _build_rivalry(
         if pid not in names:
             names[pid] = participant_names.get(pid) or expense.payer_name.strip() or "Participante"
 
-    if len(names) < 2:
-        for participant in participants:
-            if (
-                participant.status.strip().upper() == "ACTIVE"
-                and participant.id not in names
-            ):
-                names[participant.id] = participant.name.strip() or "Participante"
-                counts[participant.id] = 0
-                totals[participant.id] = ZERO
+    # Include all active participants (and anyone referenced in allocations) even with 0 payments.
+    allocation_ids = {
+        alloc.participant_id
+        for expense in expenses
+        for alloc in expense.allocations
+        if alloc.participant_id
+    }
+    for participant in participants:
+        if participant.id in names:
+            continue
+        if (
+            participant.status.strip().upper() == "ACTIVE"
+            or participant.id in allocation_ids
+        ):
+            names[participant.id] = participant.name.strip() or "Participante"
+            counts[participant.id] = 0
+            totals[participant.id] = ZERO
 
     total_count = len(expenses)
     payer_stats: list[PayerStat] = []
@@ -842,17 +943,39 @@ def _build_rivalry(
     top_by_count = max(payer_stats, key=lambda p: (p.count, p.total, -len(p.name)))
 
     active_payers = [p for p in payers_sorted if p.count > 0]
+    total_pct_spread = (
+        max(p.total_pct for p in payers_sorted) - min(p.total_pct for p in payers_sorted)
+        if len(payers_sorted) >= 2
+        else ZERO
+    )
+    count_pct_spread = (
+        max(p.count_pct for p in payers_sorted) - min(p.count_pct for p in payers_sorted)
+        if len(payers_sorted) >= 2
+        else ZERO
+    )
+
     if len(active_payers) <= 1:
-        tagline = (
-            f"{top_by_amount.name} ha tirado del carro en solitario este periodo. "
-            "¡Habrá que compensarlo!"
-        )
+        if len(payers_sorted) <= 1:
+            tagline = (
+                f"{top_by_amount.name} asumió todos los tickets de este periodo."
+            )
+        else:
+            tagline = (
+                f"{top_by_amount.name} ha tirado del carro en solitario este periodo. "
+                "¡Habrá que compensarlo!"
+            )
     elif (
-        len(active_payers) >= 2
-        and abs(payers_sorted[0].total_pct - payers_sorted[1].total_pct) <= Decimal("2.00")
-        and abs(payers_sorted[0].count_pct - payers_sorted[1].count_pct) <= Decimal("2.00")
+        len(payers_sorted) >= 2
+        and total_pct_spread <= Decimal("2.00")
+        and count_pct_spread <= Decimal("2.00")
     ):
-        tagline = "Empate técnico de manual: ni un Bizum de más ni un ticket de menos."
+        if len(payers_sorted) > 2:
+            tagline = (
+                f"Empate técnico entre los {len(payers_sorted)}: "
+                "ni un Bizum de más ni un ticket de menos."
+            )
+        else:
+            tagline = "Empate técnico de manual: ni un Bizum de más ni un ticket de menos."
     elif top_by_count.id == top_by_amount.id:
         tagline = (
             f"{top_by_amount.name} domina el marcador en todo: más tickets y más dinero adelantado. "
@@ -869,6 +992,195 @@ def _build_rivalry(
         top_by_count_name=top_by_count.name,
         top_by_amount_name=top_by_amount.name,
         tagline=tagline,
+    )
+
+
+def _resolve_expense_allocation_shares(expense: Expense) -> dict[str, Decimal] | None:
+    """Resolve per-participant owed amounts for a single expense using Decimal math."""
+    if not expense.allocations:
+        return None
+
+    valid_allocs = [alloc for alloc in expense.allocations if alloc.participant_id]
+    if not valid_allocs:
+        return None
+
+    amount_shares: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    explicit_sum = ZERO
+    for alloc in valid_allocs:
+        share = _quantize(abs(alloc.amount))
+        amount_shares[alloc.participant_id] = _quantize(
+            amount_shares[alloc.participant_id] + share
+        )
+        explicit_sum = _quantize(explicit_sum + share)
+
+    if explicit_sum > ZERO:
+        return dict(amount_shares)
+
+    # Fallback when allocations specify share_ratio without explicit amount values.
+    ratio_items = [
+        (alloc.participant_id, alloc.share_ratio)
+        for alloc in valid_allocs
+        if alloc.share_ratio is not None and alloc.share_ratio > 0
+    ]
+    total_ratio = sum(ratio for _, ratio in ratio_items)
+    if total_ratio <= 0:
+        return None
+
+    total_cents = int(
+        (_quantize(expense.amount) * HUNDRED).to_integral_value(rounding=ROUND_HALF_UP)
+    )
+    base_cents_list: list[int] = []
+    remainders: list[tuple[int, int]] = []
+    for idx, (_pid, ratio) in enumerate(ratio_items):
+        numerator = total_cents * ratio
+        base_cents_list.append(numerator // total_ratio)
+        remainders.append((numerator % total_ratio, -idx))
+
+    leftover = total_cents - sum(base_cents_list)
+    order = sorted(range(len(ratio_items)), key=lambda i: remainders[i], reverse=True)
+    for i in order[:leftover]:
+        base_cents_list[i] += 1
+
+    ratio_shares: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    for (pid, _ratio), cents in zip(ratio_items, base_cents_list):
+        ratio_shares[pid] = _quantize(
+            ratio_shares[pid] + (Decimal(cents) / HUNDRED)
+        )
+    return dict(ratio_shares)
+
+
+def _compute_settlements(
+    balances: list[ParticipantBalance],
+    currency: str,
+) -> tuple[SettlementTransfer, ...]:
+    """Compute simplified minimal who-owes-whom transfers from participant net balances."""
+    creditors: list[list[Any]] = [
+        [item.id, item.name, item.net_balance]
+        for item in sorted(
+            (b for b in balances if b.net_balance > ZERO),
+            key=lambda b: (-b.net_balance, b.name.lower(), b.id),
+        )
+    ]
+    debtors: list[list[Any]] = [
+        [item.id, item.name, _quantize(-item.net_balance)]
+        for item in sorted(
+            (b for b in balances if b.net_balance < ZERO),
+            key=lambda b: (b.net_balance, b.name.lower(), b.id),
+        )
+    ]
+
+    transfers: list[SettlementTransfer] = []
+    c_idx = 0
+    d_idx = 0
+    while c_idx < len(creditors) and d_idx < len(debtors):
+        cred_id, cred_name, cred_rem = creditors[c_idx]
+        debt_id, debt_name, debt_rem = debtors[d_idx]
+        transfer_amount = _quantize(min(cred_rem, debt_rem))
+        if transfer_amount > ZERO:
+            transfers.append(
+                SettlementTransfer(
+                    from_id=debt_id,
+                    from_name=debt_name,
+                    to_id=cred_id,
+                    to_name=cred_name,
+                    amount=transfer_amount,
+                    amount_formatted=format_currency(transfer_amount, currency),
+                )
+            )
+        creditors[c_idx][2] = _quantize(cred_rem - transfer_amount)
+        debtors[d_idx][2] = _quantize(debt_rem - transfer_amount)
+        if creditors[c_idx][2] <= ZERO:
+            c_idx += 1
+        if debtors[d_idx][2] <= ZERO:
+            d_idx += 1
+
+    return tuple(transfers)
+
+
+def _build_balances(
+    expenses: list[Expense],
+    participants: tuple[Participant, ...],
+    currency: str,
+) -> BalancesReport:
+    """Compute real paid vs. owed balances per participant using Expense.allocations."""
+    total_expense_count = len(expenses)
+    participant_names: dict[str, str] = {
+        p.id: (p.name.strip() or "Participante") for p in participants
+    }
+    paid_by_id: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    owed_by_id: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    names: dict[str, str] = {}
+    covered_expense_count = 0
+
+    for expense in expenses:
+        shares = _resolve_expense_allocation_shares(expense)
+        if not shares:
+            continue
+        covered_expense_count += 1
+
+        payer_id = expense.payer_id
+        if payer_id:
+            paid_by_id[payer_id] = _quantize(
+                paid_by_id[payer_id] + _quantize(expense.amount)
+            )
+            if payer_id not in names:
+                names[payer_id] = (
+                    participant_names.get(payer_id)
+                    or expense.payer_name.strip()
+                    or "Participante"
+                )
+
+        for pid, share in shares.items():
+            owed_by_id[pid] = _quantize(owed_by_id[pid] + share)
+            if pid not in names:
+                names[pid] = participant_names.get(pid) or "Participante"
+
+    if covered_expense_count == 0:
+        return BalancesReport(
+            has_allocations=False,
+            covered_expense_count=0,
+            total_expense_count=total_expense_count,
+            participants=(),
+            settlements=(),
+        )
+
+    for participant in participants:
+        if (
+            participant.id not in names
+            and participant.status.strip().upper() == "ACTIVE"
+        ):
+            names[participant.id] = participant.name.strip() or "Participante"
+
+    participant_balances: list[ParticipantBalance] = []
+    for pid, name in names.items():
+        paid = _quantize(paid_by_id[pid])
+        owed = _quantize(owed_by_id[pid])
+        net_balance = _quantize(paid - owed)
+        participant_balances.append(
+            ParticipantBalance(
+                id=pid,
+                name=name,
+                paid=paid,
+                paid_formatted=format_currency(paid, currency),
+                owed=owed,
+                owed_formatted=format_currency(owed, currency),
+                net_balance=net_balance,
+                net_balance_formatted=format_signed_currency(net_balance, currency),
+            )
+        )
+
+    sorted_balances = sorted(
+        participant_balances,
+        key=lambda b: (-b.net_balance, -b.paid, b.name.lower(), b.id),
+    )
+    settlements = _compute_settlements(sorted_balances, currency)
+
+    return BalancesReport(
+        has_allocations=True,
+        covered_expense_count=covered_expense_count,
+        total_expense_count=total_expense_count,
+        participants=tuple(sorted_balances),
+        settlements=settlements,
     )
 
 
@@ -1194,17 +1506,35 @@ def _build_summary(
     categories: CategoriesReport,
     habits: HabitsReport,
 ) -> SummaryReport:
-    """Compute a couple archetype and four concise highlights for the receipt card."""
+    """Compute a group archetype and four concise highlights for the receipt card."""
     top_category = categories.by_frequency[0]
     payers = rivalry.payers
+    participant_count = len(payers)
+    total_pct_spread = (
+        max(p.total_pct for p in payers) - min(p.total_pct for p in payers)
+        if participant_count >= 2
+        else ZERO
+    )
 
-    if len(payers) >= 2 and abs(payers[0].total_pct - payers[1].total_pct) <= Decimal("5.00"):
-        archetype_title = "Equipo 50/50 de Manual"
-        archetype_subtitle = (
-            f"Os repartís la cuenta casi al milímetro ({payers[0].total_pct:.0f}% / "
-            f"{payers[1].total_pct:.0f}%) con «{top_category.display_label}» en lo más alto."
-        )
-    elif rivalry.top_by_count_name != rivalry.top_by_amount_name:
+    if participant_count >= 2 and total_pct_spread <= Decimal("5.00"):
+        if participant_count == 2:
+            archetype_title = "Equipo 50/50 de Manual"
+            archetype_subtitle = (
+                f"Os repartís la cuenta casi al milímetro ({payers[0].total_pct:.0f}% / "
+                f"{payers[1].total_pct:.0f}%) con «{top_category.display_label}» en lo más alto."
+            )
+        else:
+            archetype_title = "Reparto Equilibrado de Manual"
+            if participant_count <= 4:
+                pcts_label = " / ".join(f"{p.total_pct:.0f}%" for p in payers)
+                split_detail = f"({pcts_label})"
+            else:
+                split_detail = f"entre los {participant_count}"
+            archetype_subtitle = (
+                f"Os repartís la cuenta casi al milímetro {split_detail} "
+                f"con «{top_category.display_label}» en lo más alto."
+            )
+    elif participant_count >= 2 and rivalry.top_by_count_name != rivalry.top_by_amount_name:
         archetype_title = "Estratega y Metralleta"
         archetype_subtitle = (
             f"{rivalry.top_by_count_name} dispara en los pagos del día a día y "
@@ -1213,20 +1543,25 @@ def _build_summary(
     elif habits.favorite_weekday.weekday in (4, 5, 6) and totals.average_ticket >= Decimal("30.00"):
         archetype_title = "Los Disfrutones del Finde"
         archetype_subtitle = (
-            f"Los {habits.favorite_weekday.label.lower()} mandan en vuestro calendario: "
+            f"Los {habits.favorite_weekday.label.lower()} mandan en el calendario: "
             f"ticket medio de {totals.average_ticket_formatted} y «{top_category.display_label}» en cabeza."
         )
     elif habits.longest_streak.days >= 5:
         archetype_title = "Imparables en Racha"
+        streak_scope = (
+            f"{totals.expense_count} tickets acumulados."
+            if participant_count <= 1
+            else f"{totals.expense_count} tickets acumulados juntos."
+        )
         archetype_subtitle = (
-            f"{habits.longest_streak.days} días seguidos compartiendo gastos sin tregua y "
-            f"{totals.expense_count} tickets acumulados juntos."
+            f"{habits.longest_streak.days} días seguidos registrando gastos sin tregua y "
+            f"{streak_scope}"
         )
     elif totals.expense_count >= 120:
         archetype_title = "Coleccionistas de Tickets"
         archetype_subtitle = (
             f"{totals.expense_count} gastos compartidos con «{top_category.display_label}» "
-            "liderando el presupuesto. No se os escapa ni una."
+            "liderando el presupuesto. No se escapa ni una."
         )
     else:
         archetype_title = (
@@ -1397,6 +1732,7 @@ def build_wrapped_report(
     )
 
     rivalry = _build_rivalry(filtered, data.participants, total_spent, currency)
+    balances = _build_balances(filtered, data.participants, currency)
     monthly = _build_monthly(filtered, currency, target_year=resolved_year)
     categories = _build_categories(filtered, total_spent, aliases, currency)
     epic_expenses, smallest_expense = _build_epic_and_smallest(filtered, currency, aliases)
@@ -1414,4 +1750,5 @@ def build_wrapped_report(
         habits=habits,
         summary=summary,
         exclusions=exclusions,
+        balances=balances,
     )
