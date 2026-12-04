@@ -173,7 +173,7 @@
           <div class="slide-inner cover-layout">
             <div class="cover-issue-row anim-fade-up" style="--delay: 50ms;">
               <span class="issue-stamp" id="s1-period">TRICOUNT WRAPPED</span>
-              <span class="issue-code">EDICIÓN PAREJA</span>
+              <span class="issue-code" id="s1-edition">EDICIÓN GRUPO</span>
             </div>
 
             <div class="cover-centerpiece">
@@ -223,7 +223,7 @@
           </div>
 
           <div class="slide-inner total-layout">
-            <span class="slide-kicker kicker-periwinkle anim-fade-up" style="--delay: 40ms;">02 / ENTRE LOS DOS</span>
+            <span class="slide-kicker kicker-periwinkle anim-fade-up" id="s2-kicker" style="--delay: 40ms;">02 / ENTRE TODOS</span>
             <p id="s2-lead" class="total-lead anim-fade-up" style="--delay: 110ms;">Este año movisteis juntos</p>
 
             <div class="giant-counter-block anim-scale-snap" style="--delay: 180ms;">
@@ -289,10 +289,47 @@
               </div>
             </div>
 
-            <!-- Revealed comparison -->
+            <!-- Revealed comparison & real balances -->
             <div id="s3-reveal" class="rivalry-reveal" aria-hidden="true">
-              <div id="s3-payers" class="payers-stack"></div>
-              <p class="rivalry-verdict" id="s3-tagline"></p>
+              <div
+                id="s3-tabs"
+                class="zine-tabs rivalry-tabs is-hidden"
+                role="tablist"
+                aria-label="Vista de pagos y balances"
+                data-interactive="true"
+              >
+                <button
+                  type="button"
+                  class="zine-tab is-active"
+                  id="s3-tab-payers"
+                  data-mode="payers"
+                  role="tab"
+                  aria-selected="true"
+                >
+                  QUIÉN PAGÓ
+                </button>
+                <button
+                  type="button"
+                  class="zine-tab"
+                  id="s3-tab-balances"
+                  data-mode="balances"
+                  role="tab"
+                  aria-selected="false"
+                >
+                  BALANCES
+                </button>
+              </div>
+
+              <div id="s3-payers-panel" class="rivalry-panel">
+                <div id="s3-payers" class="payers-stack"></div>
+                <p class="rivalry-verdict" id="s3-tagline"></p>
+              </div>
+
+              <div id="s3-balances-panel" class="rivalry-panel balances-panel is-hidden">
+                <div id="s3-balances-list" class="balances-stack"></div>
+                <div id="s3-settlements-box" class="settlements-box"></div>
+                <p id="s3-balances-note" class="balances-note"></p>
+              </div>
             </div>
           </div>
         </article>
@@ -541,7 +578,7 @@
                         <circle cx="50" cy="50" r="18" fill="none" stroke="#C83517" stroke-width="0.7" opacity="0.6" />
                         <path d="M50 44 C47 39.5, 39.5 40.5, 39.5 46.5 C39.5 52, 50 58.5, 50 58.5 C50 58.5, 60.5 52, 60.5 46.5 C60.5 40.5, 53 39.5, 50 44 Z" fill="#C83517" />
                         <text font-size="7.4" font-weight="700" font-family="Courier, monospace" fill="#C83517" letter-spacing="1.6">
-                          <textPath href="#seal-top-arc" startOffset="50%" text-anchor="middle">• PAREJA OFICIAL •</textPath>
+                          <textPath id="s8-seal-top" href="#seal-top-arc" startOffset="50%" text-anchor="middle">• GRUPO OFICIAL •</textPath>
                         </text>
                         <text font-size="7.2" font-weight="700" font-family="Courier, monospace" fill="#C83517" letter-spacing="1.5">
                           <textPath href="#seal-bot-arc" startOffset="50%" text-anchor="middle">CUENTAS CLARAS</textPath>
@@ -558,6 +595,7 @@
                   <div class="receipt-divider"></div>
 
                   <dl class="receipt-highlights" id="s8-highlights"></dl>
+                  <p class="receipt-balance-note is-hidden" id="s8-balance-note"></p>
 
                   <div class="receipt-divider"></div>
 
@@ -565,7 +603,7 @@
                     <div class="receipt-barcode" aria-hidden="true"></div>
                     <div class="receipt-meta-line">
                       <span><span id="s8-generated"></span> · <span id="s8-version">v{{ app_version }}</span></span>
-                      <span>HECHO CON ♥ EN PAREJA</span>
+                      <span id="s8-footer-tag">HECHO CON ♥ EN GRUPO</span>
                     </div>
                   </div>
                 </div>

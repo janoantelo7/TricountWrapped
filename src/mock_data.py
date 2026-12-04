@@ -1,15 +1,28 @@
-"""Deterministic realistic couple Tricount mock data generator."""
+"""Deterministic realistic Tricount mock data generator supporting 1..N participants."""
 
 from __future__ import annotations
 
 import random
 import uuid
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
 from src.models import Allocation, Expense, Participant, TricountData
 
 _CENT = Decimal("0.01")
+_HUNDRED = Decimal("100")
+
+_MOCK_PARTICIPANT_NAMES: tuple[str, ...] = (
+    "Alex",
+    "Lucía",
+    "Marcos",
+    "Elena",
+    "Sofía",
+    "Diego",
+    "Paula",
+    "Hugo",
+)
 
 _MONTH_MAX_DAY: dict[int, int] = {
     1: 31,
@@ -73,26 +86,49 @@ def _quantize(value: Decimal) -> Decimal:
 
 def _make_split_allocations(
     amount: Decimal,
-    alex_id: str,
-    lucia_id: str,
-) -> tuple[Allocation, Allocation]:
-    """Create a 50/50 allocation tuple whose parts sum exactly to amount."""
-    half = _quantize(amount / Decimal("2"))
-    remainder = amount - half
-    return (
-        Allocation(
-            participant_id=alex_id,
-            amount=half,
-            allocation_type="RATIO",
-            share_ratio=1,
-        ),
-        Allocation(
-            participant_id=lucia_id,
-            amount=remainder,
-            allocation_type="RATIO",
-            share_ratio=1,
-        ),
-    )
+    participant_ids: Sequence[str],
+) -> tuple[Allocation, ...]:
+    """Create an equal-ratio allocation tuple whose parts sum exactly to amount."""
+    count = len(participant_ids)
+    if count == 0:
+        return ()
+    total_cents = int((_quantize(amount) * _HUNDRED).to_integral_value(rounding=ROUND_HALF_UP))
+    base_cents, remainder_cents = divmod(total_cents, count)
+    allocations: list[Allocation] = []
+    for idx, pid in enumerate(participant_ids):
+        share_cents = base_cents + (1 if idx < remainder_cents else 0)
+        allocations.append(
+            Allocation(
+                participant_id=pid,
+                amount=Decimal(share_cents) / _HUNDRED,
+                allocation_type="RATIO",
+                share_ratio=1,
+            )
+        )
+    return tuple(allocations)
+
+
+def _build_mock_participants(participants_count: int) -> tuple[Participant, ...]:
+    """Build deterministic active mock participants for the requested count."""
+    if participants_count < 1:
+        raise ValueError("participants_count must be at least 1.")
+
+    items: list[Participant] = []
+    for idx in range(participants_count):
+        if idx < len(_MOCK_PARTICIPANT_NAMES):
+            name = _MOCK_PARTICIPANT_NAMES[idx]
+            slug = name.lower().replace("í", "i").replace("ó", "o")
+        else:
+            name = f"Participante {idx + 1}"
+            slug = f"p{idx + 1}"
+        items.append(
+            Participant(
+                id=f"mock-participant-{slug}",
+                name=name,
+                status="ACTIVE",
+            )
+        )
+    return tuple(items)
 
 
 def _safe_days_for_month(month: int) -> list[int]:
@@ -108,14 +144,19 @@ def _safe_days_for_month(month: int) -> list[int]:
     return [d for d in range(1, max_day + 1) if d % 5 != 0]
 
 
-def generate_mock_tricount(year: int | None = None, seed: int = 42) -> TricountData:
-    """Generate a deterministic mock couple Tricount dataset for testing and demos."""
+def generate_mock_tricount(
+    year: int | None = None,
+    seed: int = 42,
+    participants_count: int = 2,
+) -> TricountData:
+    """Generate a deterministic mock Tricount dataset for 1..N participants."""
     target_year = date.today().year if year is None else year
     rng = random.Random(seed)
 
-    alex = Participant(id="mock-participant-alex", name="Alex", status="ACTIVE")
-    lucia = Participant(id="mock-participant-lucia", name="Lucía", status="ACTIVE")
-    participants = (alex, lucia)
+    participants = _build_mock_participants(participants_count)
+    alex = participants[0]
+    lucia = participants[1] if participants_count >= 2 else participants[0]
+    third = participants[2] if participants_count >= 3 else lucia
 
     # Pre-build weighted pool for random expense selection.
     descriptions = [item[0] for item in _RECURRING_POOL]
@@ -262,11 +303,24 @@ def generate_mock_tricount(year: int | None = None, seed: int = 42) -> TricountD
             cat = categories[idx]
             low, high = ranges[idx]
             amount = _quantize(Decimal(str(rng.uniform(low, high))))
-            # Keep Lucía paying slightly more often on everyday items and Alex on higher ones.
-            if amount <= Decimal("20.00"):
-                payer = lucia if rng.random() < 0.65 else alex
+            if participants_count == 1:
+                payer = alex
+            elif participants_count == 2:
+                # Keep Lucía paying slightly more often on everyday items and Alex on higher ones.
+                if amount <= Decimal("20.00"):
+                    payer = lucia if rng.random() < 0.65 else alex
+                else:
+                    payer = alex if rng.random() < 0.56 else lucia
             else:
-                payer = alex if rng.random() < 0.56 else lucia
+                if amount <= Decimal("20.00"):
+                    payer_weights = [24, 38] + [
+                        max(10, 26 - 4 * i) for i in range(participants_count - 2)
+                    ]
+                else:
+                    payer_weights = [40, 28] + [
+                        max(10, 22 - 3 * i) for i in range(participants_count - 2)
+                    ]
+                payer = rng.choices(participants, weights=payer_weights, k=1)[0]
 
             draft_specs.append(
                 {
@@ -306,7 +360,7 @@ def generate_mock_tricount(year: int | None = None, seed: int = 42) -> TricountD
             "description": "Liquidación tras vacaciones",
             "category": "OTHER",
             "amount": Decimal("210.00"),
-            "payer": alex,
+            "payer": third if participants_count >= 3 else alex,
             "status": "ACTIVE",
             "entry_type": "MANUAL",
             "transaction_type": "BALANCE",
@@ -357,6 +411,7 @@ def generate_mock_tricount(year: int | None = None, seed: int = 42) -> TricountD
 
     expenses_with_dt.sort(key=lambda item: (item[0], item[1]))
 
+    all_participant_ids = [p.id for p in participants]
     expenses: list[Expense] = []
     for seq_idx, (dt, _order_idx, spec) in enumerate(expenses_with_dt, start=1):
         amount: Decimal = spec["amount"]  # type: ignore[assignment]
@@ -367,6 +422,13 @@ def generate_mock_tricount(year: int | None = None, seed: int = 42) -> TricountD
             uuid.UUID(int=rng.getrandbits(128), version=4)
         )
         created_dt = dt + timedelta(minutes=rng.randint(1, 45))
+
+        if participants_count >= 3 and amount <= Decimal("15.00") and seq_idx % 4 == 0:
+            # Occasional 2-person subset split for realistic group balances.
+            other_candidates = [pid for pid in all_participant_ids if pid != payer.id]
+            split_ids = [payer.id, other_candidates[seq_idx % len(other_candidates)]]
+        else:
+            split_ids = all_participant_ids
 
         expenses.append(
             Expense(
@@ -385,13 +447,20 @@ def generate_mock_tricount(year: int | None = None, seed: int = 42) -> TricountD
                 transaction_type=str(spec["transaction_type"]),
                 category=str(spec["category"]),
                 category_custom=None,
-                allocations=_make_split_allocations(amount, alex.id, lucia.id),
+                allocations=_make_split_allocations(amount, split_ids),
             )
         )
 
+    if participants_count == 1:
+        mock_title = "Mis Gastos"
+    elif participants_count == 2:
+        mock_title = "Piso y Escapadas"
+    else:
+        mock_title = "Viaje y Planes en Grupo"
+
     return TricountData(
         id="mock-tricount-piso-escapadas",
-        title="Piso y Escapadas",
+        title=mock_title,
         currency="EUR",
         emoji="✨",
         participants=participants,

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Tricount Wrapped — Couple Edition (Editorial Op-Art & Retro Receipt)
+   Tricount Wrapped — Editorial Op-Art & Retro Receipt
    100% offline vanilla JS with zero external dependencies.
    ========================================================================== */
 
@@ -43,6 +43,7 @@
   var meta = report.meta || {};
   var totals = report.totals || {};
   var rivalry = report.rivalry || {};
+  var balances = report.balances || {};
   var monthly = report.monthly || {};
   var categories = report.categories || {};
   var epicExpenses = Array.isArray(report.epic_expenses) ? report.epic_expenses : [];
@@ -75,6 +76,7 @@
     manualPaused: false,
     holdPaused: false,
     drawerOpen: false,
+    rivalryMode: "payers",
     categoriesMode: "frequency",
     lastDirection: "next",
     activeRafIds: [],
@@ -207,7 +209,7 @@
 
   function joinParticipants(list) {
     if (!Array.isArray(list) || list.length === 0) {
-      return "Vosotros dos";
+      return "El grupo";
     }
     if (list.length === 1) {
       return String(list[0]);
@@ -216,6 +218,60 @@
       return String(list[0]) + " & " + String(list[1]);
     }
     return list.slice(0, -1).join(", ") + " y " + list[list.length - 1];
+  }
+
+  function getParticipantCopy() {
+    var participantsList = Array.isArray(meta.participants) ? meta.participants : [];
+    var count = participantsList.length;
+    if (count === 1) {
+      return {
+        editionLabel: "EDICIÓN INDIVIDUAL",
+        s2Kicker: "02 / EL GRAN TOTAL",
+        s1Subtitle: meta.is_all_time
+          ? "Todo tu historial en tickets, cafés y cuentas claras."
+          : "Tu año en tickets, cafés y cuentas claras.",
+        s2Lead: meta.is_all_time
+          ? "En todo este tiempo registraste"
+          : "Este año registraste",
+        sealTop: "• TICKET OFICIAL •",
+        sealCanvasTop: "TICKET",
+        ticketHeader: "TICKET OFICIAL",
+        footerTag: "HECHO CON ♥",
+        canvasWatermark: "TRICOUNT WRAPPED"
+      };
+    }
+    if (count === 2) {
+      return {
+        editionLabel: "EDICIÓN PAREJA",
+        s2Kicker: "02 / ENTRE LOS DOS",
+        s1Subtitle: meta.is_all_time
+          ? "Todo vuestro historial en tickets, cafés compartidos y cuentas claras."
+          : "Vuestro año en tickets, cafés compartidos y cuentas claras.",
+        s2Lead: meta.is_all_time
+          ? "En todo este tiempo movisteis juntos"
+          : "Este año movisteis juntos",
+        sealTop: "• PAREJA OFICIAL •",
+        sealCanvasTop: "PAREJA",
+        ticketHeader: "TICKET OFICIAL DE PAREJA",
+        footerTag: "HECHO CON ♥ EN PAREJA",
+        canvasWatermark: "TRICOUNT WRAPPED · EDICIÓN PAREJA"
+      };
+    }
+    return {
+      editionLabel: count > 2 ? "EDICIÓN GRUPO (" + count + ")" : "EDICIÓN GRUPO",
+      s2Kicker: count > 2 ? "02 / ENTRE LOS " + count : "02 / ENTRE TODOS",
+      s1Subtitle: meta.is_all_time
+        ? "Todo vuestro historial en tickets, planes compartidos y cuentas claras."
+        : "Vuestro año en tickets, planes compartidos y cuentas claras.",
+      s2Lead: meta.is_all_time
+        ? "En todo este tiempo movisteis juntos"
+        : "Este año movisteis juntos",
+      sealTop: "• GRUPO OFICIAL •",
+      sealCanvasTop: "GRUPO",
+      ticketHeader: "TICKET OFICIAL DE GRUPO",
+      footerTag: "HECHO CON ♥ EN GRUPO",
+      canvasWatermark: "TRICOUNT WRAPPED · EDICIÓN GRUPO"
+    };
   }
 
   function createSvgElement(tag, attrs) {
@@ -341,13 +397,18 @@
 
   function renderSlide1Cover() {
     var periodEl = document.getElementById("s1-period");
+    var editionEl = document.getElementById("s1-edition");
     var yearEl = document.getElementById("s1-year");
     var titleEl = document.getElementById("s1-title");
     var participantsEl = document.getElementById("s1-participants");
     var subtitleEl = document.getElementById("s1-subtitle");
+    var copy = getParticipantCopy();
 
     if (periodEl) {
       periodEl.textContent = "TRICOUNT WRAPPED";
+    }
+    if (editionEl) {
+      editionEl.textContent = copy.editionLabel;
     }
     if (yearEl) {
       if (meta.year) {
@@ -379,9 +440,7 @@
       });
     }
     if (subtitleEl) {
-      subtitleEl.textContent = meta.is_all_time
-        ? "Todo vuestro historial en tickets, cafés compartidos y cuentas claras."
-        : "Vuestro año en tickets, cafés compartidos y cuentas claras.";
+      subtitleEl.textContent = copy.s1Subtitle;
     }
   }
 
@@ -390,16 +449,19 @@
      ------------------------------------------------------------------------ */
 
   function renderSlide2Totals() {
+    var kickerEl = document.getElementById("s2-kicker");
     var leadEl = document.getElementById("s2-lead");
     var counterEl = document.getElementById("s2-counter");
     var countEl = document.getElementById("s2-count");
     var avgEl = document.getElementById("s2-avg");
     var funPillEl = document.getElementById("s2-fun-pill");
+    var copy = getParticipantCopy();
 
+    if (kickerEl) {
+      kickerEl.textContent = copy.s2Kicker;
+    }
     if (leadEl) {
-      leadEl.textContent = meta.is_all_time
-        ? "En todo este tiempo movisteis juntos"
-        : "Este año movisteis juntos";
+      leadEl.textContent = copy.s2Lead;
     }
 
     if (counterEl) {
@@ -415,7 +477,7 @@
       funPillEl.innerHTML = "";
       var fun = totals.fun_comparison;
       if (fun && fun.label) {
-        funPillEl.appendChild(document.createTextNode("Con esto os daba para unos "));
+        funPillEl.appendChild(document.createTextNode("Con esto daba para unos "));
         var strong = document.createElement("strong");
         strong.className = "tabular-nums";
         strong.textContent = formatSpanishNumber(fun.count || 0, 0) + " " + fun.label;
@@ -486,8 +548,151 @@
   }
 
   /* ------------------------------------------------------------------------
-     Slide 3 (LIGHT): The Balance / Rivalry
+     Slide 3 (LIGHT): The Balance / Rivalry & Real Balances (Allocations)
      ------------------------------------------------------------------------ */
+
+  function setSlide3Mode(mode) {
+    var hasBalances = Boolean(balances && balances.has_allocations);
+    var nextMode = mode === "balances" && hasBalances ? "balances" : "payers";
+    state.rivalryMode = nextMode;
+
+    var tabPayers = document.getElementById("s3-tab-payers");
+    var tabBalances = document.getElementById("s3-tab-balances");
+    var payersPanel = document.getElementById("s3-payers-panel");
+    var balancesPanel = document.getElementById("s3-balances-panel");
+
+    if (tabPayers) {
+      var isPayers = nextMode === "payers";
+      tabPayers.classList.toggle("is-active", isPayers);
+      tabPayers.setAttribute("aria-selected", isPayers ? "true" : "false");
+    }
+    if (tabBalances) {
+      var isBalances = nextMode === "balances";
+      tabBalances.classList.toggle("is-active", isBalances);
+      tabBalances.setAttribute("aria-selected", isBalances ? "true" : "false");
+    }
+    if (payersPanel) {
+      payersPanel.classList.toggle("is-hidden", nextMode !== "payers");
+    }
+    if (balancesPanel) {
+      balancesPanel.classList.toggle("is-hidden", nextMode !== "balances");
+    }
+  }
+
+  function renderSlide3Balances() {
+    var tabsEl = document.getElementById("s3-tabs");
+    var listEl = document.getElementById("s3-balances-list");
+    var settlementsEl = document.getElementById("s3-settlements-box");
+    var noteEl = document.getElementById("s3-balances-note");
+    var hasBalances = Boolean(
+      balances &&
+      balances.has_allocations &&
+      Array.isArray(balances.participants) &&
+      balances.participants.length > 0
+    );
+
+    if (tabsEl) {
+      tabsEl.classList.toggle("is-hidden", !hasBalances);
+    }
+    if (!hasBalances) {
+      setSlide3Mode("payers");
+      return;
+    }
+
+    if (listEl) {
+      listEl.innerHTML = "";
+      balances.participants.forEach(function (item, idx) {
+        var card = document.createElement("div");
+        card.className = "balance-row-card";
+        card.style.setProperty("--card-delay", idx * 90 + "ms");
+
+        var top = document.createElement("div");
+        top.className = "balance-row-top";
+
+        var nameEl = document.createElement("span");
+        nameEl.className = "balance-row-name";
+        nameEl.textContent = item.name || "Participante";
+
+        var netVal = Number(item.net_balance || 0);
+        var netEl = document.createElement("span");
+        netEl.className =
+          "balance-net tabular-nums" +
+          (netVal > 0 ? " is-positive" : netVal < 0 ? " is-negative" : "");
+        netEl.textContent = item.net_balance_formatted || "0,00 €";
+
+        top.appendChild(nameEl);
+        top.appendChild(netEl);
+        card.appendChild(top);
+
+        var metaRow = document.createElement("div");
+        metaRow.className = "balance-row-meta tabular-nums";
+        var paidSpan = document.createElement("span");
+        paidSpan.textContent = "PAGÓ " + (item.paid_formatted || "0,00 €");
+        var owedSpan = document.createElement("span");
+        owedSpan.textContent = "SU PARTE " + (item.owed_formatted || "0,00 €");
+        metaRow.appendChild(paidSpan);
+        metaRow.appendChild(owedSpan);
+        card.appendChild(metaRow);
+
+        listEl.appendChild(card);
+      });
+    }
+
+    if (settlementsEl) {
+      settlementsEl.innerHTML = "";
+      var titleEl = document.createElement("span");
+      titleEl.className = "settlements-title";
+      titleEl.textContent = "QUIÉN DEBE A QUIÉN";
+      settlementsEl.appendChild(titleEl);
+
+      var transfers = Array.isArray(balances.settlements) ? balances.settlements : [];
+      if (transfers.length === 0) {
+        var evenEl = document.createElement("p");
+        evenEl.className = "settlements-even";
+        evenEl.textContent = "¡Cuentas al día! Nadie debe nada en este periodo.";
+        settlementsEl.appendChild(evenEl);
+      } else {
+        var ul = document.createElement("ul");
+        ul.className = "settlements-list";
+        transfers.forEach(function (tr) {
+          var li = document.createElement("li");
+          li.className = "settlement-row";
+
+          var route = document.createElement("span");
+          route.className = "settlement-route";
+          route.textContent = (tr.from_name || "Participante") + " → " + (tr.to_name || "Participante");
+
+          var leader = document.createElement("span");
+          leader.className = "settlement-leader";
+          leader.setAttribute("aria-hidden", "true");
+
+          var amt = document.createElement("span");
+          amt.className = "settlement-amount tabular-nums";
+          amt.textContent = tr.amount_formatted || "0,00 €";
+
+          li.appendChild(route);
+          li.appendChild(leader);
+          li.appendChild(amt);
+          ul.appendChild(li);
+        });
+        settlementsEl.appendChild(ul);
+      }
+    }
+
+    if (noteEl) {
+      var covered = Number(balances.covered_expense_count || 0);
+      var totalCount = Number(balances.total_expense_count || 0);
+      if (totalCount > 0 && covered < totalCount) {
+        noteEl.textContent =
+          "Balance sobre " + covered + " de " + totalCount + " gastos con reparto (sin liquidaciones).";
+      } else {
+        noteEl.textContent =
+          "Balance neto sobre los gastos del periodo (sin contar liquidaciones previas).";
+      }
+    }
+
+    setSlide3Mode(state.rivalryMode);
+  }
 
   function renderSlide3Rivalry() {
     var payersHost = document.getElementById("s3-payers");
@@ -498,13 +703,23 @@
 
     payersHost.innerHTML = "";
     var payers = Array.isArray(rivalry.payers) ? rivalry.payers : [];
-    var displayedPayers = payers.slice(0, 3);
+    var tones = ["tone-olive", "tone-periwinkle", "tone-vermilion"];
+    payersHost.classList.toggle("is-compact", payers.length >= 3);
 
-    displayedPayers.forEach(function (payer, idx) {
-      var toneClass = idx % 2 === 0 ? "tone-olive" : "tone-periwinkle";
+    var balanceById = {};
+    if (balances && balances.has_allocations && Array.isArray(balances.participants)) {
+      balances.participants.forEach(function (b) {
+        if (b && b.id) {
+          balanceById[b.id] = b;
+        }
+      });
+    }
+
+    payers.forEach(function (payer, idx) {
+      var toneClass = tones[idx % tones.length];
       var card = document.createElement("div");
       card.className = "payer-card " + toneClass;
-      card.style.setProperty("--card-delay", idx * 140 + "ms");
+      card.style.setProperty("--card-delay", Math.min(idx, 5) * 110 + "ms");
 
       var top = document.createElement("div");
       top.className = "payer-top";
@@ -563,7 +778,8 @@
       amtTrack.className = "meter-track";
       var amtFill = document.createElement("div");
       amtFill.className = "meter-fill meter-fill-amount";
-      amtFill.setAttribute("data-target-width", Math.max(4, Math.min(100, Number(payer.total_pct || 0))) + "%");
+      var amtWidth = Number(payer.total_pct || 0) > 0 ? Math.max(4, Math.min(100, Number(payer.total_pct || 0))) : 0;
+      amtFill.setAttribute("data-target-width", amtWidth + "%");
       amtFill.style.width = "0%";
       amtTrack.appendChild(amtFill);
 
@@ -593,7 +809,8 @@
       cntTrack.className = "meter-track";
       var cntFill = document.createElement("div");
       cntFill.className = "meter-fill meter-fill-count";
-      cntFill.setAttribute("data-target-width", Math.max(4, Math.min(100, Number(payer.count_pct || 0))) + "%");
+      var cntWidth = Number(payer.count_pct || 0) > 0 ? Math.max(4, Math.min(100, Number(payer.count_pct || 0))) : 0;
+      cntFill.setAttribute("data-target-width", cntWidth + "%");
       cntFill.style.width = "0%";
       cntTrack.appendChild(cntFill);
 
@@ -603,7 +820,21 @@
 
       var avgLine = document.createElement("div");
       avgLine.className = "payer-avg tabular-nums";
-      avgLine.textContent = "TICKET MEDIO: " + (payer.avg_ticket_formatted || "0,00 €");
+      var avgSpan = document.createElement("span");
+      avgSpan.textContent = "TICKET MEDIO: " + (payer.avg_ticket_formatted || "0,00 €");
+      avgLine.appendChild(avgSpan);
+
+      var pBal = payer.id ? balanceById[payer.id] : null;
+      if (pBal) {
+        var netNum = Number(pBal.net_balance || 0);
+        var balSpan = document.createElement("span");
+        balSpan.className =
+          "payer-balance-chip" +
+          (netNum > 0 ? " is-positive" : netNum < 0 ? " is-negative" : "");
+        balSpan.textContent = "BALANCE: " + (pBal.net_balance_formatted || "0,00 €");
+        avgLine.appendChild(balSpan);
+      }
+
       card.appendChild(avgLine);
 
       payersHost.appendChild(card);
@@ -612,6 +843,8 @@
     if (taglineEl) {
       taglineEl.textContent = rivalry.tagline || "Un equipo financiero casi sincronizado.";
     }
+
+    renderSlide3Balances();
   }
 
   function revealSlide3Results(instant) {
@@ -782,7 +1015,7 @@
 
         var metaEl = document.createElement("div");
         metaEl.className = "epic-hero-meta";
-        metaEl.textContent = "PAGÓ " + (winner.payer_name || "PAREJA");
+        metaEl.textContent = "PAGÓ " + (winner.payer_name || "PARTICIPANTE");
 
         heroHost.appendChild(topRow);
         heroHost.appendChild(amtEl);
@@ -1560,10 +1793,14 @@
     var periodEl = document.getElementById("s8-period");
     var titleEl = document.getElementById("s8-title");
     var participantsEl = document.getElementById("s8-participants");
+    var sealTopEl = document.getElementById("s8-seal-top");
     var archTitleEl = document.getElementById("s8-archetype-title");
     var archSubEl = document.getElementById("s8-archetype-subtitle");
     var highlightsEl = document.getElementById("s8-highlights");
+    var balanceNoteEl = document.getElementById("s8-balance-note");
     var generatedEl = document.getElementById("s8-generated");
+    var footerTagEl = document.getElementById("s8-footer-tag");
+    var copy = getParticipantCopy();
 
     if (periodEl) {
       periodEl.textContent = meta.period_label || "";
@@ -1573,6 +1810,9 @@
     }
     if (participantsEl) {
       participantsEl.textContent = joinParticipants(meta.participants);
+    }
+    if (sealTopEl) {
+      sealTopEl.textContent = copy.sealTop;
     }
     if (archTitleEl) {
       archTitleEl.textContent = summary.archetype_title || "Equipo Imparable";
@@ -1604,8 +1844,33 @@
         highlightsEl.appendChild(row);
       });
     }
+    if (balanceNoteEl) {
+      var transfers =
+        balances && balances.has_allocations && Array.isArray(balances.settlements)
+          ? balances.settlements
+          : [];
+      if (transfers.length > 0) {
+        var topTransfer = transfers[0];
+        var extraSuffix = transfers.length > 1 ? " (+" + (transfers.length - 1) + " más)" : "";
+        balanceNoteEl.textContent =
+          "BALANCE GASTOS: " +
+          (topTransfer.from_name || "") +
+          " → " +
+          (topTransfer.to_name || "") +
+          " " +
+          (topTransfer.amount_formatted || "") +
+          extraSuffix;
+        balanceNoteEl.classList.remove("is-hidden");
+      } else {
+        balanceNoteEl.textContent = "";
+        balanceNoteEl.classList.add("is-hidden");
+      }
+    }
     if (generatedEl) {
       generatedEl.textContent = meta.generated_at ? "GEN " + meta.generated_at : "TICKET OFICIAL";
+    }
+    if (footerTagEl) {
+      footerTagEl.textContent = copy.footerTag;
     }
   }
 
@@ -1668,6 +1933,7 @@
       return;
     }
 
+    var copy = getParticipantCopy();
     var displayFont = '"Arial Black", "Helvetica Neue", "Liberation Sans", Arial, sans-serif';
     var serifFont = 'italic 400 28px Georgia, "Liberation Serif", serif';
     var monoFont = '"Courier 10 Pitch", "Liberation Mono", "Courier New", monospace';
@@ -1721,7 +1987,7 @@
     ctx.font = "700 22px " + monoFont;
     ctx.fillStyle = "#635D52";
     ctx.textAlign = "left";
-    ctx.fillText("TICKET OFICIAL DE PAREJA", innerX, cursorY);
+    ctx.fillText(copy.ticketHeader, innerX, cursorY);
     ctx.textAlign = "right";
     ctx.fillText(String(meta.period_label || ""), cardX + cardW - 66, cursorY);
 
@@ -1738,10 +2004,18 @@
     });
 
     /* Participants */
-    ctx.font = "700 26px " + monoFont;
+    ctx.font = "700 24px " + monoFont;
     ctx.fillStyle = "#635D52";
-    ctx.fillText(joinParticipants(meta.participants).toUpperCase(), width / 2, cursorY + 8);
-    cursorY += 50;
+    var participantLines = wrapCanvasText(
+      ctx,
+      joinParticipants(meta.participants).toUpperCase(),
+      innerW
+    ).slice(0, 2);
+    participantLines.forEach(function (line) {
+      ctx.fillText(line, width / 2, cursorY + 8);
+      cursorY += 34;
+    });
+    cursorY += 18;
 
     function drawDashedDivider(yPos) {
       ctx.save();
@@ -1785,7 +2059,7 @@
     ctx.fillStyle = "#C83517";
     ctx.font = "700 14px " + monoFont;
     ctx.textAlign = "center";
-    ctx.fillText("PAREJA", 0, -52);
+    ctx.fillText(copy.sealCanvasTop, 0, -52);
     ctx.fillText("OFICIAL", 0, 62);
     ctx.font = "700 34px " + displayFont;
     ctx.fillText("♥", 0, 12);
@@ -1839,10 +2113,34 @@
       }
       ctx.fillText(val, cardX + cardW - 66, cursorY);
 
-      cursorY += 98;
+      cursorY += 94;
     });
 
-    drawDashedDivider(cursorY - 18);
+    var pngTransfers =
+      balances && balances.has_allocations && Array.isArray(balances.settlements)
+        ? balances.settlements
+        : [];
+    if (pngTransfers.length > 0) {
+      var topTr = pngTransfers[0];
+      var extraTxt = pngTransfers.length > 1 ? " (+" + (pngTransfers.length - 1) + " MÁS)" : "";
+      ctx.textAlign = "center";
+      ctx.font = "700 20px " + monoFont;
+      ctx.fillStyle = "#C83517";
+      ctx.fillText(
+        "BALANCE: " +
+          String(topTr.from_name || "").toUpperCase() +
+          " → " +
+          String(topTr.to_name || "").toUpperCase() +
+          " " +
+          String(topTr.amount_formatted || "") +
+          extraTxt,
+        width / 2,
+        cursorY - 22
+      );
+      cursorY += 16;
+    }
+
+    drawDashedDivider(cursorY - 12);
 
     /* Barcode */
     var barcodeY = cardY + cardH - 188;
@@ -1872,12 +2170,12 @@
     ctx.textAlign = "left";
     ctx.fillText(leftFooterLabel, innerX, footY);
     ctx.textAlign = "right";
-    ctx.fillText("HECHO CON ♥ EN PAREJA", cardX + cardW - 66, footY);
+    ctx.fillText(copy.footerTag, cardX + cardW - 66, footY);
 
     ctx.textAlign = "center";
     ctx.font = "700 22px " + monoFont;
     ctx.fillStyle = "rgba(242, 237, 226, 0.45)";
-    ctx.fillText("TRICOUNT WRAPPED · EDICIÓN PAREJA", width / 2, 1814);
+    ctx.fillText(copy.canvasWatermark, width / 2, 1814);
 
     var periodSlug = meta.year ? String(meta.year) : slugifyPeriod(meta.period_label || "all");
     var fileName = "tricount_wrapped_" + periodSlug + ".png";
@@ -2199,6 +2497,23 @@
         exportPosterPng();
       });
     }
+
+    var tabPayers = document.getElementById("s3-tab-payers");
+    var tabBalances = document.getElementById("s3-tab-balances");
+    [tabPayers, tabBalances].forEach(function (tabBtn) {
+      if (!tabBtn) {
+        return;
+      }
+      tabBtn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        var mode = tabBtn.getAttribute("data-mode");
+        if (mode === "payers" || mode === "balances") {
+          setSlide3Mode(mode);
+          state.elapsedMs = 0;
+          syncProgressBars();
+        }
+      });
+    });
 
     var tabFreq = document.getElementById("s6-tab-freq");
     var tabAmount = document.getElementById("s6-tab-amount");
