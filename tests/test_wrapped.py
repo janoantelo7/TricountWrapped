@@ -108,6 +108,7 @@ def _make_expense(
     entry_type: str = "MANUAL",
     transaction_type: str = "NORMAL",
     category: str = "FOOD",
+    category_custom: str | None = None,
     currency: str = "EUR",
 ) -> Expense:
     """Create a domain Expense object for analytics unit tests."""
@@ -127,7 +128,7 @@ def _make_expense(
         entry_type=entry_type,
         transaction_type=transaction_type,
         category=category,
-        category_custom=None,
+        category_custom=category_custom,
         allocations=(),
     )
 
@@ -342,8 +343,8 @@ class TestAnalytics(unittest.TestCase):
         )
         self.assertFalse(is_valid_expense(_make_expense(raw_amount="0.00")))
 
-    def test_build_wrapped_report_exact_decimal_monthly_classics_habits(self) -> None:
-        """Verify Decimal precision, 12 monthly buckets, classics, epic/smallest, weekdays, and streak."""
+    def test_build_wrapped_report_exact_decimal_monthly_categories_habits(self) -> None:
+        """Verify Decimal precision, 12 monthly buckets, categories, epic/smallest, weekdays, and streak."""
         participants = (
             Participant(id="p1", name="Alex"),
             Participant(id="p2", name="Lucía"),
@@ -357,6 +358,7 @@ class TestAnalytics(unittest.TestCase):
                 date_str="2026-01-05 10:00:00",  # Monday
                 payer_id="p1",
                 payer_name="Alex",
+                category="FOOD_AND_DRINK",
             ),
             _make_expense(
                 exp_id="2",
@@ -365,6 +367,7 @@ class TestAnalytics(unittest.TestCase):
                 date_str="2026-01-06 10:00:00",  # Tuesday (2-day streak)
                 payer_id="p1",
                 payer_name="Alex",
+                category="FOOD_AND_DRINK",
             ),
             # 4-day consecutive streak in August (Mon 10 -> Thu 13)
             _make_expense(
@@ -375,14 +378,16 @@ class TestAnalytics(unittest.TestCase):
                 created_str="2025-01-01 00:00:00",  # Ensure expense.date is used, NOT created
                 payer_id="p1",
                 payer_name="Alex",
+                category="FOOD_AND_DRINK",
             ),
             _make_expense(
                 exp_id="4",
-                description="  café de especialidad  ",
+                description="Entrada museo",
                 raw_amount="-4.50",
                 date_str="2026-08-11 09:30:00",
                 payer_id="p1",
                 payer_name="Alex",
+                category="ENTERTAINMENT",
             ),
             _make_expense(
                 exp_id="5",
@@ -391,6 +396,7 @@ class TestAnalytics(unittest.TestCase):
                 date_str="2026-08-12 19:00:00",
                 payer_id="p2",
                 payer_name="Lucía",
+                category="GROCERIES",
             ),
             _make_expense(
                 exp_id="6",
@@ -399,8 +405,9 @@ class TestAnalytics(unittest.TestCase):
                 date_str="2026-08-13 11:00:00",
                 payer_id="p2",
                 payer_name="Lucía",
+                category="TRAVEL",
             ),
-            # Classics extra entries (6 distinct normalized concepts to test top 5)
+            # Categories extra entries (6 non-generic categories + 1 OTHER to test top 5 & OTHER exclusion)
             _make_expense(
                 exp_id="7",
                 description="Hotel Roma",
@@ -408,14 +415,16 @@ class TestAnalytics(unittest.TestCase):
                 date_str="2026-08-13 15:00:00",  # Same day as flight, still 4-day streak with 5 expenses
                 payer_id="p2",
                 payer_name="Lucía",
+                category="TRAVEL",
             ),
             _make_expense(
                 exp_id="8",
-                description="Cena sushi",
+                description="Camisa piso",
                 raw_amount="-54.00",
                 date_str="2026-09-18 21:00:00",  # Friday
                 payer_id="p1",
                 payer_name="Alex",
+                category="SHOPPING",
             ),
             _make_expense(
                 exp_id="9",
@@ -424,6 +433,16 @@ class TestAnalytics(unittest.TestCase):
                 date_str="2026-10-03 12:00:00",  # Saturday
                 payer_id="p2",
                 payer_name="Lucía",
+                category="TRANSPORT",
+            ),
+            _make_expense(
+                exp_id="9b",
+                description="Varios sin etiqueta",
+                raw_amount="-100.00",
+                date_str="2026-11-04 12:00:00",
+                payer_id="p1",
+                payer_name="Alex",
+                category="OTHER",
             ),
             # Control entries that must be excluded
             _make_expense(
@@ -463,16 +482,15 @@ class TestAnalytics(unittest.TestCase):
             participants=participants,
             expenses=expenses,
         )
-        aliases = {"exact": {"compra mercadona": "mercadona"}, "contains": {}}
-        report = build_wrapped_report(data, year=2026, aliases=aliases)
+        report = build_wrapped_report(data, year=2026)
         payload = report.to_dict()
 
-        # Total: 0.10 + 0.20 + 3.50 + 4.50 + 65.00 + 320.00 + 240.00 + 54.00 + 70.00 = 757.30
-        self.assertEqual(payload["totals"]["expense_count"], 9)
-        self.assertAlmostEqual(payload["totals"]["total_spent"], 757.30, places=2)
-        self.assertEqual(payload["totals"]["total_spent_formatted"], "757,30 €")
+        # Total: 0.10 + 0.20 + 3.50 + 4.50 + 65.00 + 320.00 + 240.00 + 54.00 + 70.00 + 100.00 = 857.30
+        self.assertEqual(payload["totals"]["expense_count"], 10)
+        self.assertAlmostEqual(payload["totals"]["total_spent"], 857.30, places=2)
+        self.assertEqual(payload["totals"]["total_spent_formatted"], "857,30 €")
 
-        # Rivalry: Alex paid 5 times (62.30 EUR), Lucía paid 4 times (695.00 EUR)
+        # Rivalry: Alex paid 6 times (162.30 EUR), Lucía paid 4 times (695.00 EUR)
         self.assertEqual(payload["rivalry"]["top_by_count_name"], "Alex")
         self.assertEqual(payload["rivalry"]["top_by_amount_name"], "Lucía")
         self.assertEqual(payload["rivalry"]["payers"][0]["name"], "Lucía")
@@ -487,19 +505,28 @@ class TestAnalytics(unittest.TestCase):
         self.assertEqual(payload["monthly"]["quietest_month"]["count"], 0)
         self.assertEqual(payload["monthly"]["quietest_active_month"]["month"], 1)
 
-        # Classics: top 5 by frequency (cafe de especialidad has count 2) and top 5 by amount
-        self.assertEqual(len(payload["classics"]["by_frequency"]), 5)
-        self.assertEqual(payload["classics"]["by_frequency"][0]["concept"], "cafe de especialidad")
-        self.assertEqual(payload["classics"]["by_frequency"][0]["count"], 2)
-        self.assertEqual(len(payload["classics"]["by_amount"]), 5)
-        self.assertEqual(payload["classics"]["by_amount"][0]["total"], 320.0)
+        # Categories: top 5 by amount and top 5 by frequency, excluding generic OTHER
+        by_amount = payload["categories"]["by_amount"]
+        by_frequency = payload["categories"]["by_frequency"]
+        self.assertEqual(len(by_amount), 5)
+        self.assertEqual(len(by_frequency), 5)
+        self.assertNotIn("Otros", [c["display_label"] for c in by_amount])
+        self.assertNotIn("Otros", [c["display_label"] for c in by_frequency])
+        self.assertEqual(by_amount[0]["display_label"], "Viajes")
+        self.assertEqual(by_amount[0]["total"], 560.0)
+        # Percentage uses full period total_spent (857.30), including the 100 EUR OTHER entry.
+        self.assertAlmostEqual(by_amount[0]["total_pct"], 65.32, places=2)
+        self.assertEqual(by_frequency[0]["display_label"], "Comida y bebida")
+        self.assertEqual(by_frequency[0]["count"], 3)
+        self.assertAlmostEqual(by_frequency[0]["count_pct"], 30.0, places=2)
 
-        # Epic expenses: top 3
+        # Epic expenses: top 3 (translated Spanish category labels)
         self.assertEqual(len(payload["epic_expenses"]), 3)
         self.assertEqual(
             [e["description"] for e in payload["epic_expenses"]],
-            ["Vuelo Roma", "Hotel Roma", "Gasolina"],
+            ["Vuelo Roma", "Hotel Roma", "Varios sin etiqueta"],
         )
+        self.assertEqual(payload["epic_expenses"][0]["category"], "Viajes")
         self.assertEqual([e["rank"] for e in payload["epic_expenses"]], [1, 2, 3])
 
         # Smallest expense
@@ -514,10 +541,90 @@ class TestAnalytics(unittest.TestCase):
         self.assertEqual(payload["habits"]["longest_streak"]["end_date"], "2026-08-13")
         self.assertEqual(payload["habits"]["longest_streak"]["expense_count"], 5)
 
-        # Summary: exactly 4 highlights
+        # Summary: exactly 4 highlights, including "Categoría top"
         self.assertEqual(len(payload["summary"]["highlights"]), 4)
+        self.assertEqual(payload["summary"]["highlights"][2]["label"], "Categoría top")
+        self.assertEqual(payload["summary"]["highlights"][2]["value"], "Viajes (65%)")
         self.assertTrue(payload["summary"]["archetype_title"])
         self.assertTrue(payload["summary"]["archetype_subtitle"])
+
+    def test_categories_custom_aliases_and_all_other_fallback(self) -> None:
+        """Verify category_custom priority, alias merging, standard merge, and all-OTHER fallback."""
+        participants = (Participant(id="p1", name="Alex"),)
+        expenses = (
+            _make_expense(
+                exp_id="1",
+                description="Compra 1",
+                raw_amount="-40.00",
+                category="GROCERIES",
+            ),
+            _make_expense(
+                exp_id="2",
+                description="Compra 2",
+                raw_amount="-20.00",
+                category="OTHER",
+                category_custom="  supermercado ",
+            ),
+            _make_expense(
+                exp_id="3",
+                description="Veterinario",
+                raw_amount="-35.00",
+                category="OTHER",
+                category_custom="Perrito",
+            ),
+            _make_expense(
+                exp_id="4",
+                description="Pienso",
+                raw_amount="-15.00",
+                category="OTHER",
+                category_custom="  Mascotas y vet ",
+            ),
+        )
+        data = TricountData(
+            id="t-custom",
+            title="Casa",
+            currency="EUR",
+            emoji="🐾",
+            participants=participants,
+            expenses=expenses,
+        )
+        aliases = {
+            "exact": {"perrito": "Mascotas"},
+            "contains": {"mascotas": "Mascotas"},
+        }
+        report = build_wrapped_report(data, year=2026, aliases=aliases)
+        by_amount = report.to_dict()["categories"]["by_amount"]
+
+        self.assertEqual(len(by_amount), 2)
+        self.assertEqual(by_amount[0]["display_label"], "Supermercado")
+        self.assertEqual(by_amount[0]["total"], 60.0)
+        self.assertEqual(by_amount[0]["count"], 2)
+        self.assertEqual(by_amount[1]["display_label"], "Mascotas")
+        self.assertEqual(by_amount[1]["total"], 50.0)
+        self.assertEqual(by_amount[1]["count"], 2)
+
+        # Fallback when ALL valid expenses in the period are generic OTHER.
+        only_other_data = TricountData(
+            id="t-other",
+            title="Sin etiquetas",
+            currency="EUR",
+            emoji=None,
+            participants=participants,
+            expenses=(
+                _make_expense(exp_id="10", description="Algo", raw_amount="-12.00", category="OTHER"),
+                _make_expense(exp_id="11", description="Otro", raw_amount="-8.00", category="GENERAL"),
+            ),
+        )
+        other_report = build_wrapped_report(only_other_data, year=2026)
+        other_cats = other_report.to_dict()["categories"]
+        self.assertEqual(len(other_cats["by_amount"]), 1)
+        self.assertEqual(other_cats["by_amount"][0]["display_label"], "Otros")
+        self.assertEqual(other_cats["by_amount"][0]["total"], 20.0)
+        self.assertEqual(other_cats["by_amount"][0]["total_pct"], 100.0)
+        self.assertEqual(
+            other_report.to_dict()["summary"]["highlights"][2]["value"],
+            "Otros (100%)",
+        )
 
     def test_empty_period_error_lists_available_years(self) -> None:
         """Verify EmptyPeriodError is raised with available years when a year has no expenses."""
@@ -576,9 +683,15 @@ class TestMockAndRendererAndCli(unittest.TestCase):
         embedded_json = json.loads(match.group(1))
         self.assertEqual(embedded_json["meta"]["title"], payload["meta"]["title"])
         self.assertEqual(embedded_json["totals"]["expense_count"], payload["totals"]["expense_count"])
+        self.assertIn("categories", embedded_json)
+        self.assertNotIn("Otros", [c["display_label"] for c in embedded_json["categories"]["by_amount"]])
 
-        # Verify 8 slides and Canvas PNG export logic are present.
+        # Verify 8 slides, Slide 6 default active POR GASTO tab, and Canvas PNG export logic.
         self.assertEqual(len(re.findall(r'data-slide=["\']\d+["\']', html_text)), 8)
+        self.assertRegex(
+            html_text,
+            r'id="s6-tab-amount"[^>]*aria-selected="true"',
+        )
         self.assertIn("toDataURL", html_text)
 
     def test_renderer_escapes_script_closing_tags(self) -> None:

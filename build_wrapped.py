@@ -66,7 +66,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--aliases",
         type=Path,
         default=None,
-        help="Optional path to an aliases JSON file for normalizing expense concepts.",
+        help="Optional path to an aliases JSON file for normalizing custom expense categories.",
     )
     parser.add_argument(
         "--mock",

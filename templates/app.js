@@ -20,7 +20,7 @@
     { num: "03", name: "El gran duelo", light: true },
     { num: "04", name: "El capricho del año", light: false },
     { num: "05", name: "El micro-gasto", light: true },
-    { num: "06", name: "Vuestro templo", light: false },
+    { num: "06", name: "Vuestro ADN de gastos", light: false },
     { num: "07", name: "Ritmo del año", light: true },
     { num: "08", name: "El ticket final", light: false }
   ];
@@ -44,7 +44,7 @@
   var totals = report.totals || {};
   var rivalry = report.rivalry || {};
   var monthly = report.monthly || {};
-  var classics = report.classics || {};
+  var categories = report.categories || {};
   var epicExpenses = Array.isArray(report.epic_expenses) ? report.epic_expenses : [];
   var smallestExpense = report.smallest_expense || null;
   var habits = report.habits || {};
@@ -75,7 +75,7 @@
     manualPaused: false,
     holdPaused: false,
     drawerOpen: false,
-    classicsMode: "frequency",
+    categoriesMode: "amount",
     lastDirection: "next",
     activeRafIds: [],
     activeTimerIds: [],
@@ -910,37 +910,41 @@
   }
 
   /* ------------------------------------------------------------------------
-     Slide 6 (DARK): Your Temple / Classics Top 5 Zine Cutout Labels
+     Slide 6 (DARK): Top 5 Categories Zine Cutout Labels
      ------------------------------------------------------------------------ */
 
-  function renderSlide6Classics(baseDelayMs) {
+  function renderSlide6Categories(baseDelayMs) {
     var listEl = document.getElementById("s6-list");
-    var tabFreq = document.getElementById("s6-tab-freq");
     var tabAmount = document.getElementById("s6-tab-amount");
+    var tabFreq = document.getElementById("s6-tab-freq");
+    var footEl = document.getElementById("s6-footnote");
     if (!listEl) {
       return;
     }
 
     var startDelay = typeof baseDelayMs === "number" ? baseDelayMs : 220;
-    var isFreq = state.classicsMode === "frequency";
-    if (tabFreq && tabAmount) {
-      tabFreq.classList.toggle("is-active", isFreq);
-      tabFreq.setAttribute("aria-selected", isFreq ? "true" : "false");
-      tabAmount.classList.toggle("is-active", !isFreq);
-      tabAmount.setAttribute("aria-selected", !isFreq ? "true" : "false");
+    var isAmount = state.categoriesMode !== "frequency";
+    if (tabAmount && tabFreq) {
+      tabAmount.classList.toggle("is-active", isAmount);
+      tabAmount.setAttribute("aria-selected", isAmount ? "true" : "false");
+      tabFreq.classList.toggle("is-active", !isAmount);
+      tabFreq.setAttribute("aria-selected", !isAmount ? "true" : "false");
     }
 
-    var items = isFreq
-      ? (Array.isArray(classics.by_frequency) ? classics.by_frequency : [])
-      : (Array.isArray(classics.by_amount) ? classics.by_amount : []);
+    var items = isAmount
+      ? (Array.isArray(categories.by_amount) ? categories.by_amount : [])
+      : (Array.isArray(categories.by_frequency) ? categories.by_frequency : []);
     var top5 = items.slice(0, 5);
 
     listEl.innerHTML = "";
     if (top5.length === 0) {
       var emptyLi = document.createElement("li");
       emptyLi.className = "zine-row";
-      emptyLi.textContent = "No hay conceptos repetidos en este periodo.";
+      emptyLi.textContent = "No hay categorías registradas en este periodo.";
       listEl.appendChild(emptyLi);
+      if (footEl) {
+        footEl.textContent = "";
+      }
       return;
     }
 
@@ -959,13 +963,13 @@
 
       var label = document.createElement("span");
       label.className = "zine-label";
-      label.textContent = item.display_label || item.concept || "Gasto";
+      label.textContent = item.display_label || item.key || "Categoría";
 
       var stat = document.createElement("span");
       stat.className = "zine-stat tabular-nums";
-      stat.textContent = isFreq
-        ? (item.count || 0) + "× · " + (item.total_formatted || "0,00 €")
-        : (item.total_formatted || "0,00 €") + " · " + (item.count || 0) + "×";
+      stat.textContent = isAmount
+        ? (item.total_formatted || "0,00 €") + " · " + formatPct(item.total_pct)
+        : (item.count || 0) + "× · " + (item.total_formatted || "0,00 €");
 
       cutout.appendChild(label);
       cutout.appendChild(stat);
@@ -975,23 +979,26 @@
       listEl.appendChild(li);
     });
 
-    var footEl = document.getElementById("s6-footnote");
     if (footEl && top5.length > 0) {
       var lead = top5[0];
-      footEl.textContent = isFreq
-        ? lead.display_label +
-          " se lleva la corona con " +
-          lead.count +
-          (lead.count === 1 ? " visita" : " visitas") +
-          " y " +
+      footEl.textContent = isAmount
+        ? "«" +
+          lead.display_label +
+          "» lidera el presupuesto con " +
           lead.total_formatted +
-          " en total."
-        : lead.display_label +
-          " manda en el presupuesto con " +
-          lead.total_formatted +
-          " repartidos en " +
+          " (" +
+          formatPct(lead.total_pct) +
+          " del total) en " +
           lead.count +
-          (lead.count === 1 ? " ticket." : " tickets.");
+          (lead.count === 1 ? " gasto." : " gastos.")
+        : "«" +
+          lead.display_label +
+          "» gana por goleada con " +
+          lead.count +
+          (lead.count === 1 ? " gasto registrado" : " gastos registrados") +
+          " (" +
+          lead.total_formatted +
+          " en total).";
     }
   }
 
@@ -1782,7 +1789,7 @@
     } else if (clamped === 3) {
       startSlide4Suspense();
     } else if (clamped === 5) {
-      renderSlide6Classics(200);
+      renderSlide6Categories(200);
     }
 
     syncProgressBars();
@@ -1981,9 +1988,9 @@
       });
     }
 
-    var tabFreq = document.getElementById("s6-tab-freq");
     var tabAmount = document.getElementById("s6-tab-amount");
-    [tabFreq, tabAmount].forEach(function (tabBtn) {
+    var tabFreq = document.getElementById("s6-tab-freq");
+    [tabAmount, tabFreq].forEach(function (tabBtn) {
       if (!tabBtn) {
         return;
       }
@@ -1991,9 +1998,9 @@
         ev.stopPropagation();
         var mode = tabBtn.getAttribute("data-mode");
         if (mode === "frequency" || mode === "amount") {
-          state.classicsMode = mode;
+          state.categoriesMode = mode;
           state.elapsedMs = 0;
-          renderSlide6Classics(30);
+          renderSlide6Categories(30);
           syncProgressBars();
         }
       });
@@ -2037,7 +2044,7 @@
     renderSlide3Rivalry();
     renderSlide4Epic();
     renderSlide5Micro();
-    renderSlide6Classics(200);
+    renderSlide6Categories(200);
     renderSlide7Rhythm();
     renderSlide8Summary();
     bindInteractions();

@@ -19,6 +19,45 @@ HUNDRED = Decimal("100")
 
 _EXCLUDED_ENTRY_TYPES = frozenset({"BALANCE", "REIMBURSEMENT", "SETTLEMENT", "INCOME"})
 
+_GENERIC_OTHER_CATEGORIES = frozenset({"OTHER", "GENERAL", "UNCATEGORIZED", ""})
+
+_CATEGORY_LABELS: dict[str, str] = {
+    "FOOD_AND_DRINK": "Comida y bebida",
+    "FOOD": "Comida y bebida",
+    "RESTAURANTS": "Restaurantes y bares",
+    "GROCERIES": "Supermercado",
+    "TRANSPORT": "Transporte",
+    "TRAVEL": "Viajes",
+    "ENTERTAINMENT": "Ocio y planes",
+    "SHOPPING": "Compras",
+    "ACCOMMODATION": "Alojamiento",
+    "HOUSING": "Hogar",
+    "HOME": "Hogar",
+    "RENT": "Alquiler",
+    "UTILITIES": "Facturas y suministros",
+    "BILLS": "Facturas",
+    "HEALTH": "Salud",
+    "HEALTHCARE": "Salud",
+    "PHARMACY": "Salud",
+    "SPORTS": "Deporte",
+    "GIFTS": "Regalos",
+    "SUBSCRIPTIONS": "Suscripciones",
+    "EDUCATION": "Educación",
+    "PETS": "Mascotas",
+    "PERSONAL_CARE": "Cuidado personal",
+    "INSURANCE": "Seguros",
+    "TAXES": "Impuestos",
+    "CHILDCARE": "Familia",
+    "SERVICES": "Servicios",
+    "ELECTRONICS": "Electrónica",
+    "CLOTHING": "Ropa",
+    "FUEL": "Combustible",
+    "CULTURE": "Cultura",
+    "OTHER": "Otros",
+    "GENERAL": "Otros",
+    "UNCATEGORIZED": "Otros",
+}
+
 _CURRENCY_SYMBOLS: dict[str, str] = {
     "EUR": "€",
     "USD": "$",
@@ -212,36 +251,40 @@ class MonthlyReport:
 
 
 @dataclass(frozen=True)
-class ClassicItem:
-    """Aggregated recurring expense concept."""
+class CategoryItem:
+    """Aggregated expense category metrics."""
 
-    concept: str
+    key: str
     display_label: str
     count: int
+    count_pct: Decimal
     total: Decimal
     total_formatted: str
+    total_pct: Decimal
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "concept": self.concept,
+            "key": self.key,
             "display_label": self.display_label,
             "count": self.count,
+            "count_pct": float(self.count_pct),
             "total": float(self.total),
             "total_formatted": self.total_formatted,
+            "total_pct": float(self.total_pct),
         }
 
 
 @dataclass(frozen=True)
-class ClassicsReport:
-    """Top recurring concepts ranked by frequency and by total amount."""
+class CategoriesReport:
+    """Top expense categories ranked by total amount and by frequency."""
 
-    by_frequency: tuple[ClassicItem, ...]
-    by_amount: tuple[ClassicItem, ...]
+    by_amount: tuple[CategoryItem, ...]
+    by_frequency: tuple[CategoryItem, ...]
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "by_frequency": [item.to_dict() for item in self.by_frequency],
             "by_amount": [item.to_dict() for item in self.by_amount],
+            "by_frequency": [item.to_dict() for item in self.by_frequency],
         }
 
 
@@ -389,7 +432,7 @@ class WrappedReport:
     totals: ReportTotals
     rivalry: RivalryReport
     monthly: MonthlyReport
-    classics: ClassicsReport
+    categories: CategoriesReport
     epic_expenses: tuple[EpicExpense, ...]
     smallest_expense: SmallestExpense
     habits: HabitsReport
@@ -402,7 +445,7 @@ class WrappedReport:
             "totals": self.totals.to_dict(),
             "rivalry": self.rivalry.to_dict(),
             "monthly": self.monthly.to_dict(),
-            "classics": self.classics.to_dict(),
+            "categories": self.categories.to_dict(),
             "epic_expenses": [item.to_dict() for item in self.epic_expenses],
             "smallest_expense": self.smallest_expense.to_dict(),
             "habits": self.habits.to_dict(),
@@ -752,67 +795,107 @@ def _build_monthly(expenses: list[Expense], currency: str) -> MonthlyReport:
     )
 
 
-def _build_classics(
-    expenses: list[Expense],
-    aliases: dict[str, dict[str, str]] | None,
-    currency: str,
-) -> ClassicsReport:
-    """Group expenses by normalized/aliased concept and return top 5 by frequency and amount."""
-    counts: dict[str, int] = defaultdict(int)
-    totals: dict[str, Decimal] = defaultdict(lambda: ZERO)
-    raw_variants: dict[str, Counter[str]] = defaultdict(Counter)
-    alias_labels: dict[str, Counter[str]] = defaultdict(Counter)
-
-    for expense in expenses:
-        raw_desc = " ".join(expense.description.split())
-        norm = normalize_description(raw_desc)
-        if not norm:
-            norm = "gasto sin concepto"
-            raw_desc = "Gasto sin concepto"
-
+def resolve_expense_category(
+    expense: Expense,
+    aliases: dict[str, dict[str, str]] | None = None,
+) -> tuple[str, str, bool]:
+    """Resolve an expense into (bucket_key, display_label, is_generic_other)."""
+    raw_custom = " ".join((expense.category_custom or "").split())
+    if raw_custom:
+        norm = normalize_description(raw_custom)
         aliased = apply_aliases(norm, aliases)
         alias_matched = aliased != norm or norm in (aliases or {}).get("exact", {})
-        concept = normalize_description(aliased) or norm
-
-        counts[concept] += 1
-        totals[concept] = _quantize(totals[concept] + _quantize(expense.amount))
-        raw_variants[concept][raw_desc] += 1
         if alias_matched:
-            alias_labels[concept][aliased] += 1
-
-    items: list[ClassicItem] = []
-    for concept, count in counts.items():
-        if alias_labels[concept]:
-            preferred = alias_labels[concept].most_common(1)[0][0]
-            display_label = _capitalize_readable(preferred)
+            display_label = _capitalize_readable(aliased)
+            bucket_key = normalize_description(aliased) or norm
         else:
-            preferred = raw_variants[concept].most_common(1)[0][0]
-            display_label = _capitalize_readable(preferred)
+            display_label = _capitalize_readable(raw_custom)
+            bucket_key = norm or "otros"
+        return bucket_key, display_label, False
 
-        total = _quantize(totals[concept])
+    raw_cat = " ".join((expense.category or "").split())
+    upper_cat = raw_cat.upper()
+    if upper_cat in _GENERIC_OTHER_CATEGORIES:
+        return "__generic_other__", "Otros", True
+
+    if upper_cat in _CATEGORY_LABELS:
+        label = _CATEGORY_LABELS[upper_cat]
+        return normalize_description(label), label, False
+
+    label = _capitalize_readable(raw_cat.replace("_", " "))
+    return normalize_description(label) or "otros", label, False
+
+
+def _build_categories(
+    expenses: list[Expense],
+    total_spent: Decimal,
+    aliases: dict[str, dict[str, str]] | None,
+    currency: str,
+) -> CategoriesReport:
+    """Group expenses by category and return top 5 by amount and by frequency."""
+    counts: dict[str, int] = defaultdict(int)
+    totals: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    label_counts: dict[str, Counter[str]] = defaultdict(Counter)
+
+    for expense in expenses:
+        bucket_key, display_label, _is_generic = resolve_expense_category(expense, aliases)
+        counts[bucket_key] += 1
+        totals[bucket_key] = _quantize(totals[bucket_key] + _quantize(expense.amount))
+        label_counts[bucket_key][display_label] += 1
+
+    has_specific_category = any(key != "__generic_other__" for key in counts)
+    total_count = len(expenses)
+
+    items: list[CategoryItem] = []
+    for bucket_key, count in counts.items():
+        if has_specific_category and bucket_key == "__generic_other__":
+            continue
+
+        if bucket_key == "__generic_other__":
+            resolved_key = "otros"
+            display_label = "Otros"
+        else:
+            resolved_key = bucket_key
+            display_label = label_counts[bucket_key].most_common(1)[0][0]
+
+        cat_total = _quantize(totals[bucket_key])
+        total_pct = (
+            _quantize((cat_total / total_spent) * HUNDRED)
+            if total_spent > ZERO
+            else ZERO
+        )
+        count_pct = (
+            _quantize((Decimal(count) / Decimal(total_count)) * HUNDRED)
+            if total_count > 0
+            else ZERO
+        )
+
         items.append(
-            ClassicItem(
-                concept=concept,
+            CategoryItem(
+                key=resolved_key,
                 display_label=display_label,
                 count=count,
-                total=total,
-                total_formatted=format_currency(total, currency),
+                count_pct=count_pct,
+                total=cat_total,
+                total_formatted=format_currency(cat_total, currency),
+                total_pct=total_pct,
             )
         )
 
-    by_frequency = tuple(
-        sorted(items, key=lambda item: (-item.count, -item.total, item.concept))[:5]
-    )
     by_amount = tuple(
-        sorted(items, key=lambda item: (-item.total, -item.count, item.concept))[:5]
+        sorted(items, key=lambda item: (-item.total, -item.count, item.key))[:5]
+    )
+    by_frequency = tuple(
+        sorted(items, key=lambda item: (-item.count, -item.total, item.key))[:5]
     )
 
-    return ClassicsReport(by_frequency=by_frequency, by_amount=by_amount)
+    return CategoriesReport(by_amount=by_amount, by_frequency=by_frequency)
 
 
 def _build_epic_and_smallest(
     expenses: list[Expense],
     default_currency: str,
+    aliases: dict[str, dict[str, str]] | None = None,
 ) -> tuple[tuple[EpicExpense, ...], SmallestExpense]:
     """Extract the top 3 largest expenses and the single smallest expense."""
     by_desc = sorted(
@@ -824,7 +907,7 @@ def _build_epic_and_smallest(
     for idx, exp in enumerate(by_desc[:3], start=1):
         amount = _quantize(exp.amount)
         exp_currency = (exp.currency or default_currency).strip().upper() or default_currency
-        category = (exp.category_custom or exp.category or "").strip() or "General"
+        _key, category, _is_generic = resolve_expense_category(exp, aliases)
         epic_list.append(
             EpicExpense(
                 rank=idx,
@@ -934,22 +1017,29 @@ def _find_longest_streak(
     )
 
 
+def _format_compact_pct(pct: Decimal) -> str:
+    """Format a percentage concisely for receipt highlights."""
+    if ZERO < pct < Decimal("1"):
+        return "<1%"
+    return f"{int(pct.quantize(Decimal('1'), rounding=ROUND_HALF_UP))}%"
+
+
 def _build_summary(
     totals: ReportTotals,
     rivalry: RivalryReport,
     monthly: MonthlyReport,
-    classics: ClassicsReport,
+    categories: CategoriesReport,
     habits: HabitsReport,
 ) -> SummaryReport:
     """Compute a couple archetype and four concise highlights for the receipt card."""
-    top_classic = classics.by_frequency[0]
+    top_category = categories.by_amount[0]
     payers = rivalry.payers
 
     if len(payers) >= 2 and abs(payers[0].total_pct - payers[1].total_pct) <= Decimal("5.00"):
         archetype_title = "Equipo 50/50 de Manual"
         archetype_subtitle = (
             f"Os repartís la cuenta casi al milímetro ({payers[0].total_pct:.0f}% / "
-            f"{payers[1].total_pct:.0f}%) con «{top_classic.display_label}» como clásico fijo."
+            f"{payers[1].total_pct:.0f}%) con «{top_category.display_label}» en lo más alto."
         )
     elif rivalry.top_by_count_name != rivalry.top_by_amount_name:
         archetype_title = "Estratega y Metralleta"
@@ -961,7 +1051,7 @@ def _build_summary(
         archetype_title = "Los Disfrutones del Finde"
         archetype_subtitle = (
             f"Los {habits.favorite_weekday.label.lower()} mandan en vuestro calendario: "
-            f"ticket medio de {totals.average_ticket_formatted} y «{top_classic.display_label}» en cabeza."
+            f"ticket medio de {totals.average_ticket_formatted} y «{top_category.display_label}» en cabeza."
         )
     elif habits.longest_streak.days >= 5:
         archetype_title = "Imparables en Racha"
@@ -972,14 +1062,18 @@ def _build_summary(
     elif totals.expense_count >= 120:
         archetype_title = "Coleccionistas de Tickets"
         archetype_subtitle = (
-            f"{totals.expense_count} gastos compartidos y «{top_classic.display_label}» en el trono. "
-            "No se os escapa ni un café."
+            f"{totals.expense_count} gastos compartidos con «{top_category.display_label}» "
+            "liderando el presupuesto. No se os escapa ni una."
         )
     else:
-        archetype_title = "Los Foodies Inversores"
+        archetype_title = (
+            "Los Foodies Inversores"
+            if top_category.key in {"comida y bebida", "restaurantes y bares", "supermercado"}
+            else "Socios de Planes"
+        )
         archetype_subtitle = (
             f"{totals.expense_count} momentos compartidos, {totals.total_spent_formatted} en juego "
-            f"y «{top_classic.display_label}» como vuestro templo."
+            f"y «{top_category.display_label}» como gran protagonista."
         )
 
     streak_unit = "día" if habits.longest_streak.days == 1 else "días"
@@ -990,8 +1084,8 @@ def _build_summary(
             value=f"{monthly.peak_month.label} ({monthly.peak_month.total_formatted})",
         ),
         HighlightItem(
-            label="Vuestro clásico",
-            value=f"{top_classic.display_label} ({top_classic.count}x)",
+            label="Categoría top",
+            value=f"{top_category.display_label} ({_format_compact_pct(top_category.total_pct)})",
         ),
         HighlightItem(
             label="Racha máxima",
@@ -1065,17 +1159,17 @@ def build_wrapped_report(
 
     rivalry = _build_rivalry(filtered, data.participants, total_spent, currency)
     monthly = _build_monthly(filtered, currency)
-    classics = _build_classics(filtered, aliases, currency)
-    epic_expenses, smallest_expense = _build_epic_and_smallest(filtered, currency)
+    categories = _build_categories(filtered, total_spent, aliases, currency)
+    epic_expenses, smallest_expense = _build_epic_and_smallest(filtered, currency, aliases)
     habits = _build_habits(filtered, currency)
-    summary = _build_summary(totals, rivalry, monthly, classics, habits)
+    summary = _build_summary(totals, rivalry, monthly, categories, habits)
 
     return WrappedReport(
         meta=meta,
         totals=totals,
         rivalry=rivalry,
         monthly=monthly,
-        classics=classics,
+        categories=categories,
         epic_expenses=epic_expenses,
         smallest_expense=smallest_expense,
         habits=habits,

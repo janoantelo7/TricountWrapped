@@ -8,14 +8,14 @@ A Python CLI that fetches shared expenses from a public **Tricount**, computes y
 
 The output is a single offline HTML file with zero external dependencies or network requests, presenting **8 interactive stories** (with Spanish story copy):
 
-1. **Cover** — Tricount title, emoji, selected period, and participants.
+1. **Cover** — Tricount title, selected period, and participants.
 2. **The Big Total** — Total amount spent with an animated counter, expense count, average ticket, and a relatable fun comparison.
 3. **The Great Rivalry** — Side-by-side payer comparison by expense count and total amount, revealed after a brief suspense beat.
-4. **Monthly Rhythm** — Interactive monthly SVG bar chart highlighting the peak spending month and the quietest month.
-5. **Your Classics** — Top recurring expense concepts with an interactive toggle (*by count* / *by amount*) and optional alias normalization.
-6. **Hall of Fame** — Top 3 epic individual expenses plus a nod to the smallest expense of the period.
-7. **Your Habits** — Spending distribution by day of the week and the longest streak of consecutive days with expenses.
-8. **Thermal Receipt Summary & PNG Export** — Couple archetype, key period highlights, and one-click local PNG summary card download powered by HTML Canvas.
+4. **The Biggest Splurge** — Top 3 epic individual expenses revealed after a suspense card.
+5. **The Micro-Transaction** — Spotlights the smallest single expense of the period.
+6. **Top Categories** — Top 5 Tricount expense categories (using custom categories when set and excluding generic `OTHER` unless it is the only category) with an interactive toggle (*by amount* / *by count*).
+7. **Monthly Rhythm & Habits** — Interactive monthly SVG bar chart, peak/quietest months, weekday breakdown, and longest consecutive spending streak.
+8. **Thermal Receipt Summary & PNG Export** — Couple archetype, key period highlights (including top spending category), and one-click local PNG summary card download powered by HTML Canvas.
 
 ### Player Controls
 - **Touch / Mouse**: tap the left 30% to go back, the right 70% to advance, and press-and-hold to pause.
@@ -78,7 +78,7 @@ uv run build_wrapped.py --input data/raw_tricount.json --year 2026 --aliases ali
 | `--key <KEY>` | — | Public Tricount identifier key to fetch before building the report. Mutually exclusive with `--url` and `--mock`. |
 | `--input <PATH>` | `data/raw_tricount.json` | Path to save or read the raw Tricount JSON file. |
 | `--year <YEAR \| all>` | Current year | Target year (e.g., `2026`) or `all` for full history. |
-| `--aliases <PATH>` | — | Optional path to an aliases JSON file for normalizing recurring expense concepts. |
+| `--aliases <PATH>` | — | Optional path to an aliases JSON file for normalizing custom expense categories. |
 | `--mock` | `False` | Generate deterministic mock couple expenses without calling the API or reading `--input`. |
 | `--output <PATH>` | `output/tricount_wrapped.html` | Output path for the self-contained HTML report. |
 
@@ -100,9 +100,9 @@ Additional flags include `--inspect` (fetch and print the anonymized schema), `-
 
 ---
 
-## Concept Normalization (`aliases.json`)
+## Custom Category Normalization (`aliases.json`)
 
-To merge differently worded descriptions (such as *"Compra Mercadona"* and *"Super Mercadona"*) under a single concept in **Your Classics**, copy [`aliases.example.json`](aliases.example.json) to `aliases.json` and customize it:
+Standard Tricount categories (`FOOD_AND_DRINK`, `GROCERIES`, `TRAVEL`, etc.) are automatically translated to Spanish and prioritized below custom categories (`category_custom`). To merge differently worded custom category names under a single label in **Top Categories**, copy [`aliases.example.json`](aliases.example.json) to `aliases.json` and customize it:
 
 ```json
 {
