@@ -11,13 +11,47 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any, Literal
 
-from src.models import Expense, Participant, TricountData
+from src.models import (
+    SKIP_REASON_INVALID_AMOUNT,
+    SKIP_REASON_INVALID_DATE,
+    SKIP_REASON_MALFORMED_ENTRY,
+    SKIP_REASON_MISSING_AMOUNT,
+    SKIP_REASON_MISSING_DATE,
+    Expense,
+    Participant,
+    TricountData,
+)
 
 TWO_DECIMALS = Decimal("0.01")
 ZERO = Decimal("0.00")
 HUNDRED = Decimal("100")
 
-_EXCLUDED_ENTRY_TYPES = frozenset({"BALANCE", "REIMBURSEMENT", "SETTLEMENT", "INCOME"})
+_REIMBURSEMENT_ENTRY_TYPES = frozenset({"BALANCE", "REIMBURSEMENT", "SETTLEMENT"})
+_INCOME_ENTRY_TYPES = frozenset({"INCOME"})
+_EXCLUDED_ENTRY_TYPES = _REIMBURSEMENT_ENTRY_TYPES | _INCOME_ENTRY_TYPES
+
+EXCLUSION_REASON_INACTIVE_STATUS = "inactive_status"
+EXCLUSION_REASON_INCOME = "income"
+EXCLUSION_REASON_REIMBURSEMENT = "reimbursement"
+EXCLUSION_REASON_ZERO_AMOUNT = "zero_amount"
+EXCLUSION_REASON_POSITIVE_AMOUNT = "positive_amount"
+EXCLUSION_REASON_OUTSIDE_PERIOD = "outside_period"
+
+EXCLUSION_REASON_LABELS: dict[str, str] = {
+    SKIP_REASON_MALFORMED_ENTRY: "Entradas malformadas al parsear",
+    SKIP_REASON_MISSING_AMOUNT: "Entradas sin importe (amount.value)",
+    SKIP_REASON_INVALID_AMOUNT: "Entradas con importe inválido (amount.value)",
+    SKIP_REASON_MISSING_DATE: "Entradas sin fecha (date)",
+    SKIP_REASON_INVALID_DATE: "Entradas con fecha inválida (date)",
+    EXCLUSION_REASON_INACTIVE_STATUS: "Entradas eliminadas o inactivas (status != ACTIVE)",
+    EXCLUSION_REASON_INCOME: "Ingresos (INCOME)",
+    EXCLUSION_REASON_REIMBURSEMENT: "Reembolsos / liquidaciones (BALANCE)",
+    EXCLUSION_REASON_ZERO_AMOUNT: "Entradas con importe cero",
+    EXCLUSION_REASON_POSITIVE_AMOUNT: (
+        "Importe positivo no marcado como INCOME/BALANCE (posible reembolso)"
+    ),
+    EXCLUSION_REASON_OUTSIDE_PERIOD: "Gastos válidos fuera del año seleccionado",
+}
 
 _GENERIC_OTHER_CATEGORIES = frozenset({"OTHER", "GENERAL", "UNCATEGORIZED", ""})
 
@@ -95,6 +129,15 @@ _WEEKDAY_LABELS: dict[int, tuple[str, str]] = {
 
 class EmptyPeriodError(ValueError):
     """Raised when no valid expenses exist for the requested reporting period."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        exclusions: ExclusionsSummary | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.exclusions = exclusions
 
 
 @dataclass(frozen=True)
@@ -434,6 +477,51 @@ class SummaryReport:
 
 
 @dataclass(frozen=True)
+class ExclusionReasonStat:
+    """Count of excluded entries grouped under a single reason."""
+
+    reason: str
+    label: str
+    count: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "reason": self.reason,
+            "label": self.label,
+            "count": self.count,
+        }
+
+
+@dataclass(frozen=True)
+class ExclusionsSummary:
+    """Summary of raw and parsed entries excluded from analytics."""
+
+    total_excluded: int
+    parse_skipped: int
+    filtered_invalid: int
+    outside_period: int
+    by_reason: tuple[ExclusionReasonStat, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "total_excluded": self.total_excluded,
+            "parse_skipped": self.parse_skipped,
+            "filtered_invalid": self.filtered_invalid,
+            "outside_period": self.outside_period,
+            "by_reason": [item.to_dict() for item in self.by_reason],
+        }
+
+
+_EMPTY_EXCLUSIONS = ExclusionsSummary(
+    total_excluded=0,
+    parse_skipped=0,
+    filtered_invalid=0,
+    outside_period=0,
+    by_reason=(),
+)
+
+
+@dataclass(frozen=True)
 class WrappedReport:
     """Complete Tricount Wrapped analytics payload."""
 
@@ -446,6 +534,7 @@ class WrappedReport:
     smallest_expense: SmallestExpense
     habits: HabitsReport
     summary: SummaryReport
+    exclusions: ExclusionsSummary = _EMPTY_EXCLUSIONS
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the complete report into a JSON-compatible dictionary."""
@@ -459,6 +548,7 @@ class WrappedReport:
             "smallest_expense": self.smallest_expense.to_dict(),
             "habits": self.habits.to_dict(),
             "summary": self.summary.to_dict(),
+            "exclusions": self.exclusions.to_dict(),
         }
 
 
@@ -551,19 +641,36 @@ def apply_aliases(normalized: str, aliases: dict[str, dict[str, str]] | None) ->
     return normalized
 
 
-def is_valid_expense(expense: Expense) -> bool:
-    """Return True if an expense represents an active shared outflow (not settlement/income)."""
+def get_expense_exclusion_reason(expense: Expense) -> str | None:
+    """Return the exclusion reason key for an expense, or None if it is a valid shared outflow."""
     status = (expense.status or "").strip().upper()
+    if status != "ACTIVE":
+        return EXCLUSION_REASON_INACTIVE_STATUS
+
     tx_type = (expense.transaction_type or "").strip().upper()
     entry_type = (expense.entry_type or "").strip().upper()
 
-    return (
-        status == "ACTIVE"
-        and tx_type not in _EXCLUDED_ENTRY_TYPES
-        and entry_type not in _EXCLUDED_ENTRY_TYPES
-        and expense.raw_amount < Decimal("0")
-        and expense.amount > Decimal("0")
-    )
+    if tx_type in _INCOME_ENTRY_TYPES or entry_type in _INCOME_ENTRY_TYPES:
+        return EXCLUSION_REASON_INCOME
+
+    if (
+        tx_type in _REIMBURSEMENT_ENTRY_TYPES
+        or entry_type in _REIMBURSEMENT_ENTRY_TYPES
+    ):
+        return EXCLUSION_REASON_REIMBURSEMENT
+
+    if expense.raw_amount == ZERO or expense.amount <= ZERO:
+        return EXCLUSION_REASON_ZERO_AMOUNT
+
+    if expense.raw_amount > ZERO:
+        return EXCLUSION_REASON_POSITIVE_AMOUNT
+
+    return None
+
+
+def is_valid_expense(expense: Expense) -> bool:
+    """Return True if an expense represents an active shared outflow (not settlement/income)."""
+    return get_expense_exclusion_reason(expense) is None
 
 
 def format_currency(amount: Decimal, currency: str) -> str:
@@ -1156,6 +1263,44 @@ def _build_summary(
     )
 
 
+def _build_exclusions_summary(
+    reason_counts: Counter[str],
+    *,
+    parse_skipped: int,
+    filtered_invalid: int,
+    outside_period: int,
+) -> ExclusionsSummary:
+    """Assemble an ordered ExclusionsSummary from per-reason counters."""
+    stats: list[ExclusionReasonStat] = []
+    seen: set[str] = set()
+    for reason, label in EXCLUSION_REASON_LABELS.items():
+        count = reason_counts.get(reason, 0)
+        if count > 0:
+            stats.append(ExclusionReasonStat(reason=reason, label=label, count=count))
+            seen.add(reason)
+
+    for reason in sorted(reason_counts):
+        if reason in seen:
+            continue
+        count = reason_counts[reason]
+        if count > 0:
+            stats.append(
+                ExclusionReasonStat(
+                    reason=reason,
+                    label=EXCLUSION_REASON_LABELS.get(reason, reason),
+                    count=count,
+                )
+            )
+
+    return ExclusionsSummary(
+        total_excluded=parse_skipped + filtered_invalid + outside_period,
+        parse_skipped=parse_skipped,
+        filtered_invalid=filtered_invalid,
+        outside_period=outside_period,
+        by_reason=tuple(stats),
+    )
+
+
 def build_wrapped_report(
     data: TricountData,
     year: int | Literal["all"] | None = None,
@@ -1163,26 +1308,64 @@ def build_wrapped_report(
 ) -> WrappedReport:
     """Filter valid Tricount expenses for a period and compute the full WrappedReport."""
     resolved_year = _resolve_year_filter(year)
-    all_valid = [expense for expense in data.expenses if is_valid_expense(expense)]
+
+    reason_counts: Counter[str] = Counter()
+    for skipped in data.skipped_entries:
+        reason_counts[skipped.reason] += 1
+
+    all_valid: list[Expense] = []
+    filtered_invalid_count = 0
+    for expense in data.expenses:
+        reason = get_expense_exclusion_reason(expense)
+        if reason is None:
+            all_valid.append(expense)
+        else:
+            reason_counts[reason] += 1
+            filtered_invalid_count += 1
 
     if not all_valid:
-        raise EmptyPeriodError("No valid expenses found in this Tricount.")
+        exclusions = _build_exclusions_summary(
+            reason_counts,
+            parse_skipped=len(data.skipped_entries),
+            filtered_invalid=filtered_invalid_count,
+            outside_period=0,
+        )
+        raise EmptyPeriodError(
+            "No valid expenses found in this Tricount.",
+            exclusions=exclusions,
+        )
 
+    outside_period_count = 0
     if resolved_year is None:
         filtered = all_valid
         is_all_time = True
         period_label = "Todo el histórico"
     else:
-        filtered = [exp for exp in all_valid if exp.date.year == resolved_year]
+        filtered = []
+        for exp in all_valid:
+            if exp.date.year == resolved_year:
+                filtered.append(exp)
+            else:
+                outside_period_count += 1
+        if outside_period_count > 0:
+            reason_counts[EXCLUSION_REASON_OUTSIDE_PERIOD] += outside_period_count
         is_all_time = False
         period_label = str(resolved_year)
+
+    exclusions = _build_exclusions_summary(
+        reason_counts,
+        parse_skipped=len(data.skipped_entries),
+        filtered_invalid=filtered_invalid_count,
+        outside_period=outside_period_count,
+    )
 
     if not filtered:
         available_years = sorted({exp.date.year for exp in all_valid})
         years_text = ", ".join(str(y) for y in available_years)
         raise EmptyPeriodError(
             f"No valid expenses found for year {resolved_year}. "
-            f"Available years: {years_text}."
+            f"Available years: {years_text}.",
+            exclusions=exclusions,
         )
 
     currency = (data.currency or "EUR").strip().upper() or "EUR"
@@ -1230,4 +1413,5 @@ def build_wrapped_report(
         smallest_expense=smallest_expense,
         habits=habits,
         summary=summary,
+        exclusions=exclusions,
     )
