@@ -791,7 +791,7 @@ class TestAnalytics(unittest.TestCase):
         self.assertEqual(by_amount[0]["total"], 560.0)
         # Percentage uses full period total_spent (857.30), including the 100 EUR OTHER entry.
         self.assertAlmostEqual(by_amount[0]["total_pct"], 65.32, places=2)
-        self.assertIn("Comestibles", [c["display_label"] for c in by_amount])
+        self.assertIn("Supermercado", [c["display_label"] for c in by_amount])
         self.assertIn("Entretenimiento", [c["display_label"] for c in by_amount])
         self.assertEqual(by_frequency[0]["display_label"], "Restaurantes y bares")
         self.assertEqual(by_frequency[0]["count"], 3)
@@ -840,7 +840,7 @@ class TestAnalytics(unittest.TestCase):
                 description="Compra 2",
                 raw_amount="-20.00",
                 category="OTHER",
-                category_custom="  comestibles ",
+                category_custom="  supermercado ",
             ),
             _make_expense(
                 exp_id="3",
@@ -873,7 +873,7 @@ class TestAnalytics(unittest.TestCase):
         by_amount = report.to_dict()["categories"]["by_amount"]
 
         self.assertEqual(len(by_amount), 2)
-        self.assertEqual(by_amount[0]["display_label"], "Comestibles")
+        self.assertEqual(by_amount[0]["display_label"], "Supermercado")
         self.assertEqual(by_amount[0]["total"], 60.0)
         self.assertEqual(by_amount[0]["count"], 2)
         self.assertEqual(by_amount[1]["display_label"], "Mascotas")

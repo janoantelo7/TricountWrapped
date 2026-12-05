@@ -59,7 +59,7 @@ _CATEGORY_LABELS: dict[str, str] = {
     "FOOD_AND_DRINK": "Restaurantes y bares",
     "FOOD": "Restaurantes y bares",
     "RESTAURANTS": "Restaurantes y bares",
-    "GROCERIES": "Comestibles",
+    "GROCERIES": "Supermercado",
     "TRANSPORT": "Transporte",
     "TRAVEL": "Alojamiento",
     "ENTERTAINMENT": "Entretenimiento",
