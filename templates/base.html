@@ -289,47 +289,10 @@
               </div>
             </div>
 
-            <!-- Revealed comparison & real balances -->
+            <!-- Revealed payer comparison -->
             <div id="s3-reveal" class="rivalry-reveal" aria-hidden="true">
-              <div
-                id="s3-tabs"
-                class="zine-tabs rivalry-tabs is-hidden"
-                role="tablist"
-                aria-label="Vista de pagos y balances"
-                data-interactive="true"
-              >
-                <button
-                  type="button"
-                  class="zine-tab is-active"
-                  id="s3-tab-payers"
-                  data-mode="payers"
-                  role="tab"
-                  aria-selected="true"
-                >
-                  QUIÉN PAGÓ
-                </button>
-                <button
-                  type="button"
-                  class="zine-tab"
-                  id="s3-tab-balances"
-                  data-mode="balances"
-                  role="tab"
-                  aria-selected="false"
-                >
-                  BALANCES
-                </button>
-              </div>
-
-              <div id="s3-payers-panel" class="rivalry-panel">
-                <div id="s3-payers" class="payers-stack"></div>
-                <p class="rivalry-verdict" id="s3-tagline"></p>
-              </div>
-
-              <div id="s3-balances-panel" class="rivalry-panel balances-panel is-hidden">
-                <div id="s3-balances-list" class="balances-stack"></div>
-                <div id="s3-settlements-box" class="settlements-box"></div>
-                <p id="s3-balances-note" class="balances-note"></p>
-              </div>
+              <div id="s3-payers" class="payers-stack"></div>
+              <p class="rivalry-verdict" id="s3-tagline"></p>
             </div>
           </div>
         </article>
@@ -454,29 +417,6 @@
             <div class="slide-head-block">
               <span class="slide-kicker kicker-olive anim-fade-up" style="--delay: 40ms;">06 / EN QUÉ SE NOS VA</span>
               <h2 class="slide-heading anim-fade-up" style="--delay: 110ms;">Vuestro ADN de gastos</h2>
-            </div>
-
-            <div class="zine-tabs anim-fade-up" style="--delay: 190ms;" role="tablist" aria-label="Ordenar categorías" data-interactive="true">
-              <button
-                type="button"
-                class="zine-tab is-active"
-                id="s6-tab-freq"
-                data-mode="frequency"
-                role="tab"
-                aria-selected="true"
-              >
-                POR VECES
-              </button>
-              <button
-                type="button"
-                class="zine-tab"
-                id="s6-tab-amount"
-                data-mode="amount"
-                role="tab"
-                aria-selected="false"
-              >
-                POR GASTO
-              </button>
             </div>
 
             <ol id="s6-list" class="zine-list"></ol>

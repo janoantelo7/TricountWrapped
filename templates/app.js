@@ -76,8 +76,6 @@
     manualPaused: false,
     holdPaused: false,
     drawerOpen: false,
-    rivalryMode: "payers",
-    categoriesMode: "frequency",
     lastDirection: "next",
     activeRafIds: [],
     activeTimerIds: [],
@@ -1115,189 +1113,8 @@
   }
 
   /* ------------------------------------------------------------------------
-     Slide 3 (LIGHT): The Balance / Rivalry & Real Balances (Allocations)
+     Slide 3 (LIGHT): The Balance / Rivalry
      ------------------------------------------------------------------------ */
-
-  function animateSlide3TabPanelGsap(mode) {
-    if (!gsapLib || isReducedMotion()) {
-      return;
-    }
-
-    var panelId = mode === "balances" ? "s3-balances-panel" : "s3-payers-panel";
-    var panel = document.getElementById(panelId);
-    if (!panel) {
-      return;
-    }
-
-    var cards = panel.querySelectorAll(
-      mode === "balances" ? ".balance-row-card, .settlements-box, .balances-note" : ".payer-card, .rivalry-verdict"
-    );
-    if (!cards.length) {
-      return;
-    }
-
-    gsapLib.killTweensOf(cards);
-    var tween = gsapLib.fromTo(
-      cards,
-      { y: 16, opacity: 0, scale: 0.97 },
-      {
-        y: 0,
-        opacity: 1,
-        scale: 1,
-        duration: 0.38,
-        stagger: 0.065,
-        ease: EASE_CARD_POP,
-        clearProps: "transform"
-      }
-    );
-    state.activeSubAnimations.push(tween);
-  }
-
-  function setSlide3Mode(mode, shouldAnimate) {
-    var hasBalances = Boolean(balances && balances.has_allocations);
-    var nextMode = mode === "balances" && hasBalances ? "balances" : "payers";
-    state.rivalryMode = nextMode;
-
-    var tabPayers = document.getElementById("s3-tab-payers");
-    var tabBalances = document.getElementById("s3-tab-balances");
-    var payersPanel = document.getElementById("s3-payers-panel");
-    var balancesPanel = document.getElementById("s3-balances-panel");
-
-    if (tabPayers) {
-      var isPayers = nextMode === "payers";
-      tabPayers.classList.toggle("is-active", isPayers);
-      tabPayers.setAttribute("aria-selected", isPayers ? "true" : "false");
-    }
-    if (tabBalances) {
-      var isBalances = nextMode === "balances";
-      tabBalances.classList.toggle("is-active", isBalances);
-      tabBalances.setAttribute("aria-selected", isBalances ? "true" : "false");
-    }
-    if (payersPanel) {
-      payersPanel.classList.toggle("is-hidden", nextMode !== "payers");
-    }
-    if (balancesPanel) {
-      balancesPanel.classList.toggle("is-hidden", nextMode !== "balances");
-    }
-    if (shouldAnimate) {
-      animateSlide3TabPanelGsap(nextMode);
-    }
-  }
-
-  function renderSlide3Balances() {
-    var tabsEl = document.getElementById("s3-tabs");
-    var listEl = document.getElementById("s3-balances-list");
-    var settlementsEl = document.getElementById("s3-settlements-box");
-    var noteEl = document.getElementById("s3-balances-note");
-    var hasBalances = Boolean(
-      balances &&
-      balances.has_allocations &&
-      Array.isArray(balances.participants) &&
-      balances.participants.length > 0
-    );
-
-    if (tabsEl) {
-      tabsEl.classList.toggle("is-hidden", !hasBalances);
-    }
-    if (!hasBalances) {
-      setSlide3Mode("payers");
-      return;
-    }
-
-    if (listEl) {
-      listEl.innerHTML = "";
-      balances.participants.forEach(function (item, idx) {
-        var card = document.createElement("div");
-        card.className = "balance-row-card";
-        card.style.setProperty("--card-delay", idx * 90 + "ms");
-
-        var top = document.createElement("div");
-        top.className = "balance-row-top";
-
-        var nameEl = document.createElement("span");
-        nameEl.className = "balance-row-name";
-        nameEl.textContent = item.name || "Participante";
-
-        var netVal = Number(item.net_balance || 0);
-        var netEl = document.createElement("span");
-        netEl.className =
-          "balance-net tabular-nums" +
-          (netVal > 0 ? " is-positive" : netVal < 0 ? " is-negative" : "");
-        netEl.textContent = item.net_balance_formatted || "0,00 €";
-
-        top.appendChild(nameEl);
-        top.appendChild(netEl);
-        card.appendChild(top);
-
-        var metaRow = document.createElement("div");
-        metaRow.className = "balance-row-meta tabular-nums";
-        var paidSpan = document.createElement("span");
-        paidSpan.textContent = "PAGÓ " + (item.paid_formatted || "0,00 €");
-        var owedSpan = document.createElement("span");
-        owedSpan.textContent = "SU PARTE " + (item.owed_formatted || "0,00 €");
-        metaRow.appendChild(paidSpan);
-        metaRow.appendChild(owedSpan);
-        card.appendChild(metaRow);
-
-        listEl.appendChild(card);
-      });
-    }
-
-    if (settlementsEl) {
-      settlementsEl.innerHTML = "";
-      var titleEl = document.createElement("span");
-      titleEl.className = "settlements-title";
-      titleEl.textContent = "QUIÉN DEBE A QUIÉN";
-      settlementsEl.appendChild(titleEl);
-
-      var transfers = Array.isArray(balances.settlements) ? balances.settlements : [];
-      if (transfers.length === 0) {
-        var evenEl = document.createElement("p");
-        evenEl.className = "settlements-even";
-        evenEl.textContent = "¡Cuentas al día! Nadie debe nada en este periodo.";
-        settlementsEl.appendChild(evenEl);
-      } else {
-        var ul = document.createElement("ul");
-        ul.className = "settlements-list";
-        transfers.forEach(function (tr) {
-          var li = document.createElement("li");
-          li.className = "settlement-row";
-
-          var route = document.createElement("span");
-          route.className = "settlement-route";
-          route.textContent = (tr.from_name || "Participante") + " → " + (tr.to_name || "Participante");
-
-          var leader = document.createElement("span");
-          leader.className = "settlement-leader";
-          leader.setAttribute("aria-hidden", "true");
-
-          var amt = document.createElement("span");
-          amt.className = "settlement-amount tabular-nums";
-          amt.textContent = tr.amount_formatted || "0,00 €";
-
-          li.appendChild(route);
-          li.appendChild(leader);
-          li.appendChild(amt);
-          ul.appendChild(li);
-        });
-        settlementsEl.appendChild(ul);
-      }
-    }
-
-    if (noteEl) {
-      var covered = Number(balances.covered_expense_count || 0);
-      var totalCount = Number(balances.total_expense_count || 0);
-      if (totalCount > 0 && covered < totalCount) {
-        noteEl.textContent =
-          "Balance sobre " + covered + " de " + totalCount + " gastos con reparto (sin liquidaciones).";
-      } else {
-        noteEl.textContent =
-          "Balance neto sobre los gastos del periodo (sin contar liquidaciones previas).";
-      }
-    }
-
-    setSlide3Mode(state.rivalryMode);
-  }
 
   function renderSlide3Rivalry() {
     var payersHost = document.getElementById("s3-payers");
@@ -1448,8 +1265,6 @@
     if (taglineEl) {
       taglineEl.textContent = rivalry.tagline || "Un equipo financiero casi sincronizado.";
     }
-
-    renderSlide3Balances();
   }
 
   function revealSlide3Results(instant) {
@@ -1561,21 +1376,18 @@
       return;
     }
 
-    setSlide3Mode("payers", false);
-
     var inkPath = slideEl.querySelector(".art-rivalry-lines .ink-draw-path");
     var crosshairs = slideEl.querySelector(".art-rivalry-lines g");
     var kickerEl = slideEl.querySelector(".slide-kicker");
     var headingEl = slideEl.querySelector(".slide-heading");
     var suspenseCard = suspenseEl.querySelector(".proof-suspense-card");
     var printerDots = suspenseEl.querySelectorAll(".printer-dots span");
-    var tabsEl = document.getElementById("s3-tabs");
     var payerCards = Array.prototype.slice.call(revealEl.querySelectorAll(".payer-card"));
     var taglineEl = document.getElementById("s3-tagline");
     var symbol = meta.currency_symbol || "€";
 
     gsapLib.set(
-      [inkPath, crosshairs, kickerEl, headingEl, suspenseCard, tabsEl, taglineEl],
+      [inkPath, crosshairs, kickerEl, headingEl, suspenseCard, taglineEl],
       { clearProps: "all" }
     );
     gsapLib.set(printerDots, { clearProps: "all" });
@@ -1736,15 +1548,6 @@
       null,
       "reveal"
     );
-
-    if (tabsEl && !tabsEl.classList.contains("is-hidden")) {
-      tl.fromTo(
-        tabsEl,
-        { y: -10, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.34, ease: EASE_EDITORIAL },
-        "reveal+=0.02"
-      );
-    }
 
     payerCards.forEach(function (card, idx) {
       var cardOffset = 0.06 + idx * 0.15;
@@ -2493,25 +2296,13 @@
 
   function renderSlide6Categories(baseDelayMs) {
     var listEl = document.getElementById("s6-list");
-    var tabAmount = document.getElementById("s6-tab-amount");
-    var tabFreq = document.getElementById("s6-tab-freq");
     var footEl = document.getElementById("s6-footnote");
     if (!listEl) {
       return;
     }
 
     var startDelay = typeof baseDelayMs === "number" ? baseDelayMs : 220;
-    var isAmount = state.categoriesMode !== "frequency";
-    if (tabAmount && tabFreq) {
-      tabAmount.classList.toggle("is-active", isAmount);
-      tabAmount.setAttribute("aria-selected", isAmount ? "true" : "false");
-      tabFreq.classList.toggle("is-active", !isAmount);
-      tabFreq.setAttribute("aria-selected", !isAmount ? "true" : "false");
-    }
-
-    var items = isAmount
-      ? (Array.isArray(categories.by_amount) ? categories.by_amount : [])
-      : (Array.isArray(categories.by_frequency) ? categories.by_frequency : []);
+    var items = Array.isArray(categories.by_frequency) ? categories.by_frequency : [];
     var top5 = items.slice(0, 5);
 
     listEl.innerHTML = "";
@@ -2545,9 +2336,7 @@
 
       var stat = document.createElement("span");
       stat.className = "zine-stat tabular-nums";
-      stat.textContent = isAmount
-        ? (item.total_formatted || "0,00 €") + " · " + formatPct(item.total_pct)
-        : (item.count || 0) + "× · " + (item.total_formatted || "0,00 €");
+      stat.textContent = (item.count || 0) + "× · " + (item.total_formatted || "0,00 €");
 
       cutout.appendChild(label);
       cutout.appendChild(stat);
@@ -2559,66 +2348,15 @@
 
     if (footEl && top5.length > 0) {
       var lead = top5[0];
-      footEl.textContent = isAmount
-        ? "«" +
-          lead.display_label +
-          "» lidera el presupuesto con " +
-          lead.total_formatted +
-          " (" +
-          formatPct(lead.total_pct) +
-          " del total) en " +
-          lead.count +
-          (lead.count === 1 ? " gasto." : " gastos.")
-        : "«" +
-          lead.display_label +
-          "» gana por goleada con " +
-          lead.count +
-          (lead.count === 1 ? " gasto registrado" : " gastos registrados") +
-          " (" +
-          lead.total_formatted +
-          " en total).";
-    }
-  }
-
-  function animateSlide6ListGsap() {
-    if (!gsapLib || isReducedMotion()) {
-      return;
-    }
-
-    var listEl = document.getElementById("s6-list");
-    var footEl = document.getElementById("s6-footnote");
-    if (!listEl) {
-      return;
-    }
-
-    var rows = listEl.querySelectorAll(".zine-row");
-    if (rows.length) {
-      gsapLib.killTweensOf(rows);
-      var rowsTween = gsapLib.fromTo(
-        rows,
-        { x: -22, y: 10, opacity: 0, scale: 0.96 },
-        {
-          x: 0,
-          y: 0,
-          opacity: 1,
-          scale: 1,
-          duration: 0.42,
-          stagger: 0.065,
-          ease: EASE_CARD_POP,
-          clearProps: "transform"
-        }
-      );
-      state.activeSubAnimations.push(rowsTween);
-    }
-
-    if (footEl) {
-      gsapLib.killTweensOf(footEl);
-      var footTween = gsapLib.fromTo(
-        footEl,
-        { y: 10, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.38, delay: 0.16, ease: EASE_EDITORIAL, clearProps: "transform" }
-      );
-      state.activeSubAnimations.push(footTween);
+      footEl.textContent =
+        "«" +
+        lead.display_label +
+        "» gana por goleada con " +
+        lead.count +
+        (lead.count === 1 ? " gasto registrado" : " gastos registrados") +
+        " (" +
+        lead.total_formatted +
+        " en total).";
     }
   }
 
@@ -2631,12 +2369,11 @@
     var dots = slideEl.querySelectorAll(".art-polka-dark circle");
     var kickerEl = slideEl.querySelector(".slide-kicker");
     var headingEl = slideEl.querySelector(".slide-heading");
-    var tabsEl = slideEl.querySelector(".zine-tabs");
     var rows = slideEl.querySelectorAll(".zine-row");
     var topCutout = slideEl.querySelector(".zine-row.is-top .zine-cutout");
     var footEl = document.getElementById("s6-footnote");
 
-    gsapLib.set([kickerEl, headingEl, tabsEl, footEl], { clearProps: "all" });
+    gsapLib.set([kickerEl, headingEl, footEl], { clearProps: "all" });
     gsapLib.set(dots, { clearProps: "all" });
     gsapLib.set(rows, { clearProps: "all" });
 
@@ -2685,10 +2422,6 @@
       }
     }
 
-    if (tabsEl) {
-      tl.from(tabsEl, { y: -10, opacity: 0, duration: 0.36, ease: EASE_EDITORIAL }, 0.2);
-    }
-
     if (rows.length) {
       tl.from(
         rows,
@@ -2701,7 +2434,7 @@
           stagger: 0.085,
           ease: EASE_CARD_POP
         },
-        0.26
+        0.22
       );
     }
 
@@ -2710,7 +2443,7 @@
         topCutout,
         { scale: 1 },
         { scale: 1.03, duration: 0.16, yoyo: true, repeat: 1, ease: "power2.out" },
-        0.64
+        0.6
       );
     }
 
@@ -2718,7 +2451,7 @@
       tl.from(
         footEl,
         { y: 12, opacity: 0, clipPath: "inset(0 0 100% 0)", duration: 0.44, ease: EASE_EDITORIAL },
-        0.66
+        0.62
       );
     }
 
@@ -4253,43 +3986,7 @@
       });
     }
 
-    var tabPayers = document.getElementById("s3-tab-payers");
-    var tabBalances = document.getElementById("s3-tab-balances");
-    [tabPayers, tabBalances].forEach(function (tabBtn) {
-      if (!tabBtn) {
-        return;
-      }
-      tabBtn.addEventListener("click", function (ev) {
-        ev.stopPropagation();
-        var mode = tabBtn.getAttribute("data-mode");
-        if (mode === "payers" || mode === "balances") {
-          setSlide3Mode(mode, true);
-          state.elapsedMs = 0;
-          syncProgressBars();
-        }
-      });
-    });
-
     document.addEventListener("visibilitychange", syncSlideTimelinePause);
-
-    var tabFreq = document.getElementById("s6-tab-freq");
-    var tabAmount = document.getElementById("s6-tab-amount");
-    [tabFreq, tabAmount].forEach(function (tabBtn) {
-      if (!tabBtn) {
-        return;
-      }
-      tabBtn.addEventListener("click", function (ev) {
-        ev.stopPropagation();
-        var mode = tabBtn.getAttribute("data-mode");
-        if (mode === "frequency" || mode === "amount") {
-          state.categoriesMode = mode;
-          state.elapsedMs = 0;
-          renderSlide6Categories(30);
-          animateSlide6ListGsap();
-          syncProgressBars();
-        }
-      });
-    });
 
     document.addEventListener("keydown", function (ev) {
       if (ev.key === "Escape" && state.drawerOpen) {
