@@ -263,7 +263,6 @@ body {
 }
 
 .icon-btn:focus-visible,
-.zine-tab:focus-visible,
 .download-btn:focus-visible,
 .replay-btn:focus-visible,
 .chapter-item-btn:focus-visible {
@@ -887,17 +886,6 @@ body {
   display: flex;
 }
 
-.rivalry-tabs {
-  margin-bottom: 2px;
-}
-
-.rivalry-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 0;
-}
-
 .payers-stack {
   display: flex;
   flex-direction: column;
@@ -1090,144 +1078,6 @@ body {
 
 .payer-balance-chip.is-negative {
   color: var(--vermilion);
-}
-
-.balances-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  max-height: 215px;
-  overflow-y: auto;
-  padding-right: 4px;
-  padding-bottom: 3px;
-}
-
-.balance-row-card {
-  background: #f3efe4;
-  border: 1.5px solid var(--paper-ink);
-  box-shadow: 3px 3px 0 var(--paper-ink);
-  padding: 9px 11px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  animation: editorialUp 0.36s cubic-bezier(0.22, 1, 0.36, 1) var(--card-delay, 0ms) both;
-}
-
-.balance-row-top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.balance-row-name {
-  font-family: var(--font-display);
-  font-size: 17px;
-  font-weight: 900;
-  letter-spacing: -0.02em;
-  color: var(--paper-ink);
-}
-
-.balance-net {
-  font-family: var(--font-mono);
-  font-size: 14px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border: 1px solid var(--paper-ink);
-  background: var(--paper-base);
-  color: var(--paper-ink);
-  flex-shrink: 0;
-}
-
-.balance-net.is-positive {
-  background: var(--olive);
-  color: #faf7ee;
-}
-
-.balance-net.is-negative {
-  background: var(--vermilion);
-  color: #faf7ee;
-}
-
-.balance-row-meta {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--paper-ink-muted);
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.settlements-box {
-  background: #141413;
-  color: #f3efe4;
-  border: 1.5px solid var(--paper-ink);
-  box-shadow: 4px 4px 0 rgba(20, 20, 19, 0.25);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.settlements-title {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: #c9c3b6;
-}
-
-.settlements-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  max-height: 112px;
-  overflow-y: auto;
-}
-
-.settlement-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-
-.settlement-route {
-  font-weight: 700;
-  color: #f3efe4;
-}
-
-.settlement-leader {
-  flex: 1 1 auto;
-  border-bottom: 1px dotted rgba(243, 239, 228, 0.35);
-  min-width: 10px;
-}
-
-.settlement-amount {
-  font-weight: 700;
-  color: #c8ff00;
-  flex-shrink: 0;
-}
-
-.settlements-even {
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-size: 13px;
-  color: #e6e0d2;
-}
-
-.balances-note {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  line-height: 1.35;
-  color: var(--paper-ink-muted);
 }
 
 .rivalry-verdict {
@@ -1495,35 +1345,6 @@ body {
   justify-content: center;
   padding: 6px 0 12px;
   gap: 16px;
-}
-
-.zine-tabs {
-  display: inline-grid;
-  grid-template-columns: 1fr 1fr;
-  width: 100%;
-  border: 1.5px solid var(--dark-ink);
-}
-
-.zine-tab {
-  border: none;
-  background: transparent;
-  color: var(--dark-ink);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  padding: 10px 10px;
-  cursor: pointer;
-  transition: background-color 0.16s ease, color 0.16s ease;
-}
-
-.zine-tab + .zine-tab {
-  border-left: 1.5px solid var(--dark-ink);
-}
-
-.zine-tab.is-active {
-  background: var(--dark-ink);
-  color: var(--dark-base);
 }
 
 .zine-list {
@@ -2244,7 +2065,6 @@ body {
 .has-gsap .slide .cue-arrow,
 .has-gsap .slide .printer-dots span,
 .has-gsap .slide .payer-card,
-.has-gsap .slide .balance-row-card,
 .has-gsap .slide .rivalry-verdict,
 .has-gsap .slide .epic-hero-card,
 .has-gsap .slide .epic-runner-row,

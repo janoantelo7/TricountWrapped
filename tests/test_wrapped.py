@@ -1515,16 +1515,11 @@ class TestMockAndRendererAndCli(unittest.TestCase):
         self.assertIn("categories", embedded_json)
         self.assertNotIn("Otro", [c["display_label"] for c in embedded_json["categories"]["by_amount"]])
 
-        # Verify 8 slides, Slide 6 default active POR VECES tab (first), and Canvas PNG export logic.
+        # Verify 8 slides, Slide 6 default frequency list without tabs, and Canvas PNG export logic.
         self.assertEqual(len(re.findall(r'data-slide=["\']\d+["\']', html_text)), 8)
-        self.assertRegex(
-            html_text,
-            r'id="s6-tab-freq"[^>]*aria-selected="true"',
-        )
-        self.assertLess(
-            html_text.index('id="s6-tab-freq"'),
-            html_text.index('id="s6-tab-amount"'),
-        )
+        self.assertNotIn('id="s6-tab-freq"', html_text)
+        self.assertNotIn('id="s6-tab-amount"', html_text)
+        self.assertIn('id="s6-list"', html_text)
         self.assertIn("toDataURL", html_text)
         self.assertIn(
             f'<meta name="generator" content="TricountWrapped v{__version__}" />',
@@ -1595,14 +1590,15 @@ class TestMockAndRendererAndCli(unittest.TestCase):
 
         self._assert_html_is_strictly_offline(html_text)
         self.assertEqual(len(re.findall(r'data-slide=["\']\d+["\']', html_text)), 8)
-        self.assertIn('id="s3-tab-payers"', html_text)
-        self.assertIn('id="s3-tab-balances"', html_text)
-        self.assertIn('id="s3-balances-panel"', html_text)
+        self.assertNotIn('id="s3-tab-payers"', html_text)
+        self.assertNotIn('id="s3-tab-balances"', html_text)
+        self.assertNotIn('id="s3-balances-panel"', html_text)
+        self.assertIn('id="s3-payers"', html_text)
+        self.assertIn("payer-balance-chip", html_text)
         self.assertIn('id="s1-edition"', html_text)
         self.assertIn('id="s8-seal-top"', html_text)
         self.assertIn('id="s8-footer-tag"', html_text)
         self.assertIn("function getParticipantCopy(", html_text)
-        self.assertIn("function renderSlide3Balances(", html_text)
 
         match = re.search(
             r'<script\s+id=["\']wrapped-data["\']\s+type=["\']application/json["\']>(.*?)</script>',
