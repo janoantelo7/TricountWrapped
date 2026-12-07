@@ -53,5 +53,31 @@ jobs:
           print(f'Version synchronized: {pyproject_version}')
           "
 
+      - name: Verify requirements.txt synchronization
+        run: |
+          uv run python -c "
+          import tomllib
+          from pathlib import Path
+
+          pyproject_deps = [
+              dep.strip()
+              for dep in tomllib.loads(Path('pyproject.toml').read_text(encoding='utf-8'))['project']['dependencies']
+              if dep.strip()
+          ]
+          requirements_deps = [
+              line.strip()
+              for line in Path('requirements.txt').read_text(encoding='utf-8').splitlines()
+              if line.strip() and not line.strip().startswith('#')
+          ]
+
+          assert sorted(pyproject_deps) == sorted(requirements_deps), (
+              f'requirements.txt ({requirements_deps}) != pyproject.toml ({pyproject_deps})'
+          )
+          print(f'Dependencies synchronized ({len(pyproject_deps)}): {pyproject_deps}')
+          "
+
+      - name: Lint with ruff
+        run: uvx ruff check .
+
       - name: Run unit test suite
         run: uv run python -m unittest discover -s tests -v

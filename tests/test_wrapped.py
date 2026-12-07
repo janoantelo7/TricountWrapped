@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ from src.analytics import (
     EXCLUSION_REASON_POSITIVE_AMOUNT,
     EXCLUSION_REASON_REIMBURSEMENT,
     EXCLUSION_REASON_ZERO_AMOUNT,
+    REPORT_SCHEMA_VERSION,
     EmptyPeriodError,
     _build_monthly,
     apply_aliases,
@@ -47,7 +49,14 @@ from src.models import (
     load_tricount_json,
     parse_tricount_json,
 )
-from src.renderer import render_wrapped_html
+from src.renderer import (
+    DEFAULT_TEMPLATES_DIR,
+    DEFAULT_THEME,
+    ThemeManifest,
+    list_available_themes,
+    load_theme_manifest,
+    render_wrapped_html,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -760,13 +769,19 @@ class TestAnalytics(unittest.TestCase):
         report = build_wrapped_report(data, year=2026)
         payload = report.to_dict()
 
+        # Schema version contract
+        self.assertEqual(REPORT_SCHEMA_VERSION, "1.1")
+        self.assertEqual(payload["meta"]["schema_version"], "1.1")
+
         # Total: 0.10 + 0.20 + 3.50 + 4.50 + 65.00 + 320.00 + 240.00 + 54.00 + 70.00 + 100.00 = 857.30
         self.assertEqual(payload["totals"]["expense_count"], 10)
         self.assertAlmostEqual(payload["totals"]["total_spent"], 857.30, places=2)
         self.assertEqual(payload["totals"]["total_spent_formatted"], "857,30 €")
 
         # Rivalry: Alex paid 6 times (162.30 EUR), Lucía paid 4 times (695.00 EUR)
+        self.assertEqual(payload["rivalry"]["top_by_count_id"], "p1")
         self.assertEqual(payload["rivalry"]["top_by_count_name"], "Alex")
+        self.assertEqual(payload["rivalry"]["top_by_amount_id"], "p2")
         self.assertEqual(payload["rivalry"]["top_by_amount_name"], "Lucía")
         self.assertEqual(payload["rivalry"]["payers"][0]["name"], "Lucía")
 
@@ -780,13 +795,19 @@ class TestAnalytics(unittest.TestCase):
         self.assertEqual(payload["monthly"]["quietest_month"]["count"], 0)
         self.assertEqual(payload["monthly"]["quietest_active_month"]["month"], 1)
 
-        # Categories: top 5 by amount and top 5 by frequency, excluding generic OTHER
+        # Categories: top 5 by amount/frequency AND full sorted lists, excluding generic OTHER
         by_amount = payload["categories"]["by_amount"]
         by_frequency = payload["categories"]["by_frequency"]
+        all_by_amount = payload["categories"]["all_by_amount"]
+        all_by_count = payload["categories"]["all_by_count"]
         self.assertEqual(len(by_amount), 5)
         self.assertEqual(len(by_frequency), 5)
-        self.assertNotIn("Otro", [c["display_label"] for c in by_amount])
-        self.assertNotIn("Otro", [c["display_label"] for c in by_frequency])
+        self.assertEqual(len(all_by_amount), 6)
+        self.assertEqual(len(all_by_count), 6)
+        self.assertEqual(all_by_amount[:5], by_amount)
+        self.assertEqual(all_by_count[:5], by_frequency)
+        self.assertNotIn("Otro", [c["display_label"] for c in all_by_amount])
+        self.assertNotIn("Otro", [c["display_label"] for c in all_by_count])
         self.assertEqual(by_amount[0]["display_label"], "Alojamiento")
         self.assertEqual(by_amount[0]["total"], 560.0)
         # Percentage uses full period total_spent (857.30), including the 100 EUR OTHER entry.
@@ -1476,18 +1497,79 @@ class TestAnalytics(unittest.TestCase):
         self.assertEqual(no_alloc_report.balances.participants, ())
         self.assertEqual(no_alloc_report.balances.settlements, ())
 
+    def test_rivalry_top_ids_disambiguate_duplicate_display_names(self) -> None:
+        """Verify top_by_count_id and top_by_amount_id distinguish participants sharing a name."""
+        participants = (
+            Participant(id="p-freq", name="Alex"),
+            Participant(id="p-big", name="Alex"),
+        )
+        expenses = (
+            _make_expense(exp_id="1", raw_amount="-5.00", payer_id="p-freq", payer_name="Alex"),
+            _make_expense(exp_id="2", raw_amount="-5.00", payer_id="p-freq", payer_name="Alex"),
+            _make_expense(exp_id="3", raw_amount="-5.00", payer_id="p-freq", payer_name="Alex"),
+            _make_expense(exp_id="4", raw_amount="-200.00", payer_id="p-big", payer_name="Alex"),
+        )
+        data = TricountData(
+            id="t-dup-names",
+            title="Dos Alex",
+            currency="EUR",
+            emoji=None,
+            participants=participants,
+            expenses=expenses,
+        )
+        payload = build_wrapped_report(data, year=2026).to_dict()
+        self.assertEqual(payload["meta"]["schema_version"], "1.1")
+        self.assertEqual(payload["rivalry"]["top_by_count_id"], "p-freq")
+        self.assertEqual(payload["rivalry"]["top_by_amount_id"], "p-big")
+        self.assertEqual(payload["rivalry"]["top_by_count_name"], "Alex")
+        self.assertEqual(payload["rivalry"]["top_by_amount_name"], "Alex")
+
 
 class TestMockAndRendererAndCli(unittest.TestCase):
-    """Integration tests covering mock data, HTML rendering, and CLI behavior."""
+    """Integration tests covering mock data, theme-agnostic HTML rendering, themes, and CLI behavior."""
+
+    def _extract_embedded_report(self, html_text: str) -> dict:
+        """Extract and parse the embedded #wrapped-data JSON payload."""
+        match = re.search(
+            r'<script\s+id=["\']wrapped-data["\']\s+type=["\']application/json["\']>(.*?)</script>',
+            html_text,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match, "Missing embedded #wrapped-data JSON script block")
+        assert match is not None
+        embedded = json.loads(match.group(1))
+        self.assertEqual(embedded["meta"]["schema_version"], REPORT_SCHEMA_VERSION)
+        return embedded
+
+    def _assert_theme_agnostic_shell(self, html_text: str) -> None:
+        """Verify shared theme-agnostic shell contracts and strict offline compliance."""
+        self._assert_html_is_strictly_offline(html_text)
+        self.assertIn("<style>", html_text)
+        self.assertIn("<script>", html_text)
+        self.assertIn(
+            f'<meta name="generator" content="TricountWrapped v{__version__}" />',
+            html_text,
+        )
+        slide_count = len(re.findall(r'data-slide=["\']\d+["\']', html_text))
+        self.assertGreaterEqual(slide_count, 1, "Expected at least one data-slide element")
+        for required_hook in (
+            'id="story-player"',
+            'id="progress-bars"',
+            'id="chapter-drawer"',
+            'id="story-footer"',
+            "TricountPlayer",
+        ):
+            self.assertIn(required_hook, html_text)
 
     def test_mock_report_and_self_contained_html(self) -> None:
-        """Verify mock generation, report building, and self-contained HTML rendering."""
+        """Verify mock generation, report building, and theme-agnostic self-contained HTML."""
         mock_data = generate_mock_tricount(year=2026, seed=42)
         self.assertGreaterEqual(len(mock_data.expenses), 140)
         self.assertEqual(len(mock_data.participants), 2)
 
         report = build_wrapped_report(mock_data, year=2026)
         payload = report.to_dict()
+        self.assertEqual(payload["meta"]["schema_version"], "1.1")
         self.assertEqual(payload["meta"]["year"], 2026)
         self.assertEqual(payload["monthly"]["peak_month"]["month"], 8)
         self.assertGreaterEqual(payload["habits"]["longest_streak"]["days"], 6)
@@ -1498,49 +1580,14 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             self.assertTrue(rendered.exists())
             html_text = rendered.read_text(encoding="utf-8")
 
-        # Self-contained checks: no external resources, CSS imports, or network APIs.
-        self._assert_html_is_strictly_offline(html_text)
-        self.assertIn("<style>", html_text)
-        self.assertIn("<script>", html_text)
-
-        match = re.search(
-            r'<script\s+id=["\']wrapped-data["\']\s+type=["\']application/json["\']>(.*?)</script>',
-            html_text,
-            re.DOTALL,
-        )
-        self.assertIsNotNone(match, "Missing embedded #wrapped-data JSON script block")
-        embedded_json = json.loads(match.group(1))
+        self._assert_theme_agnostic_shell(html_text)
+        embedded_json = self._extract_embedded_report(html_text)
         self.assertEqual(embedded_json["meta"]["title"], payload["meta"]["title"])
         self.assertEqual(embedded_json["totals"]["expense_count"], payload["totals"]["expense_count"])
         self.assertIn("categories", embedded_json)
+        self.assertIn("all_by_amount", embedded_json["categories"])
+        self.assertIn("all_by_count", embedded_json["categories"])
         self.assertNotIn("Otro", [c["display_label"] for c in embedded_json["categories"]["by_amount"]])
-
-        # Verify 8 slides, Slide 6 default frequency list without tabs, and Canvas PNG export logic.
-        self.assertEqual(len(re.findall(r'data-slide=["\']\d+["\']', html_text)), 8)
-        self.assertNotIn('id="s6-tab-freq"', html_text)
-        self.assertNotIn('id="s6-tab-amount"', html_text)
-        self.assertIn('id="s6-list"', html_text)
-        self.assertIn("toDataURL", html_text)
-        self.assertIn(
-            f'<meta name="generator" content="TricountWrapped v{__version__}" />',
-            html_text,
-        )
-        self.assertIn(f'<span id="s8-version">v{__version__}</span>', html_text)
-        # Verify vendored GSAP 3 + plugins are inlined offline and wired for all 8 slides.
-        self.assertIn("SplitText", html_text)
-        self.assertIn("DrawSVGPlugin", html_text)
-        self.assertIn("CustomEase", html_text)
-        for symbol in (
-            "function animateSlide1CoverGsap(",
-            "function animateSlide2TotalsGsap(",
-            "function startSlide3SuspenseGsap(",
-            "function startSlide4SuspenseGsap(",
-            "function animateSlide5MicroGsap(",
-            "function animateSlide6ClassicsGsap(",
-            "function animateSlide7RhythmGsap(",
-            "function animateSlide8SummaryGsap(",
-        ):
-            self.assertIn(symbol, html_text)
 
     def test_mock_group_three_participants_and_cli_rendering(self) -> None:
         """Verify 3-participant mock generation, real balances, and CLI --mock-participants 3."""
@@ -1588,25 +1635,8 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             self.assertTrue(out_html.exists())
             html_text = out_html.read_text(encoding="utf-8")
 
-        self._assert_html_is_strictly_offline(html_text)
-        self.assertEqual(len(re.findall(r'data-slide=["\']\d+["\']', html_text)), 8)
-        self.assertNotIn('id="s3-tab-payers"', html_text)
-        self.assertNotIn('id="s3-tab-balances"', html_text)
-        self.assertNotIn('id="s3-balances-panel"', html_text)
-        self.assertIn('id="s3-payers"', html_text)
-        self.assertIn("payer-balance-chip", html_text)
-        self.assertIn('id="s1-edition"', html_text)
-        self.assertIn('id="s8-seal-top"', html_text)
-        self.assertIn('id="s8-footer-tag"', html_text)
-        self.assertIn("function getParticipantCopy(", html_text)
-
-        match = re.search(
-            r'<script\s+id=["\']wrapped-data["\']\s+type=["\']application/json["\']>(.*?)</script>',
-            html_text,
-            re.DOTALL,
-        )
-        self.assertIsNotNone(match)
-        embedded = json.loads(match.group(1))
+        self._assert_theme_agnostic_shell(html_text)
+        embedded = self._extract_embedded_report(html_text)
         self.assertEqual(embedded["meta"]["participants"], ["Alex", "Lucía", "Marcos"])
         self.assertTrue(embedded["balances"]["has_allocations"])
         self.assertEqual(len(embedded["balances"]["participants"]), 3)
@@ -1640,7 +1670,7 @@ class TestMockAndRendererAndCli(unittest.TestCase):
         self.assertEqual(proc.stdout.strip(), f"tricount-wrapped {pyproject_version}")
 
     def test_multi_year_all_time_offline_html_rendering(self) -> None:
-        """Verify multi-year year='all' renders offline HTML with YYYY-MM buckets and UI hooks."""
+        """Verify multi-year year='all' renders offline HTML with YYYY-MM buckets."""
         data = TricountData(
             id="t-html-multi",
             title="Viajes Varios Años",
@@ -1684,16 +1714,8 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             render_wrapped_html(report, out_path)
             html_text = out_path.read_text(encoding="utf-8")
 
-        # Must stay 100% self-contained and offline.
-        self._assert_html_is_strictly_offline(html_text)
-
-        match = re.search(
-            r'<script\s+id=["\']wrapped-data["\']\s+type=["\']application/json["\']>(.*?)</script>',
-            html_text,
-            re.DOTALL,
-        )
-        self.assertIsNotNone(match, "Missing embedded #wrapped-data JSON script block")
-        embedded_json = json.loads(match.group(1))
+        self._assert_theme_agnostic_shell(html_text)
+        embedded_json = self._extract_embedded_report(html_text)
         self.assertTrue(embedded_json["meta"]["is_all_time"])
         self.assertTrue(embedded_json["monthly"]["is_multi_year"])
         self.assertEqual(len(embedded_json["monthly"]["months"]), 19)
@@ -1702,13 +1724,176 @@ class TestMockAndRendererAndCli(unittest.TestCase):
         self.assertEqual(embedded_json["monthly"]["peak_month"]["key"], "2025-01")
         self.assertEqual(embedded_json["monthly"]["peak_month"]["label"], "Enero 2025")
 
-        # Verify Slide 7 multi-year hooks and helper symbols are present in rendered HTML.
-        self.assertIn('id="s2-lead"', html_text)
-        self.assertIn('id="s4-suspense-copy"', html_text)
-        self.assertIn('id="s7-kicker"', html_text)
-        self.assertIn('id="s7-scroll-hint"', html_text)
-        self.assertIn("function getMonthKey(", html_text)
-        self.assertIn("is-scrollable", html_text)
+    def test_2026_op_art_theme_smoke(self) -> None:
+        """Focused smoke test for the bundled 2026-op-art theme (8 slides, data-theme, GSAP)."""
+        report = build_wrapped_report(generate_mock_tricount(year=2026, seed=42), year=2026)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            out_path = Path(tmp_dir) / "op_art.html"
+            render_wrapped_html(report, out_path, theme="2026-op-art")
+            html_text = out_path.read_text(encoding="utf-8")
+
+        self._assert_theme_agnostic_shell(html_text)
+        self._extract_embedded_report(html_text)
+        self.assertIn('data-theme="2026-op-art"', html_text)
+        self.assertEqual(len(re.findall(r'data-slide=["\']\d+["\']', html_text)), 8)
+        self.assertEqual(len(re.findall(r"<script>", html_text)), 3)
+        self.assertIn("GreenSock", html_text)
+        self.assertIn("SplitText", html_text)
+        self.assertIn("DrawSVGPlugin", html_text)
+        self.assertIn("CustomEase", html_text)
+        self.assertIn("toDataURL", html_text)
+        self.assertIn(f'<span id="s8-version">v{__version__}</span>', html_text)
+
+    def test_theme_discovery_cli_flags_and_invalid_theme(self) -> None:
+        """Verify list_available_themes(), CLI --list-themes, --theme, and invalid theme handling."""
+        themes = list_available_themes()
+        self.assertGreaterEqual(len(themes), 1)
+        by_id = {manifest.id: manifest for manifest in themes}
+        self.assertIn(DEFAULT_THEME, by_id)
+        default_manifest = by_id[DEFAULT_THEME]
+        self.assertIsInstance(default_manifest, ThemeManifest)
+        self.assertEqual(default_manifest.year, 2026)
+        self.assertIn("gsap.min.js", default_manifest.vendor_js)
+
+        with self.assertRaises(ValueError) as ctx:
+            load_theme_manifest("nonexistent-theme")
+        self.assertIn("2026-op-art", str(ctx.exception))
+
+        list_proc = subprocess.run(
+            [sys.executable, "build_wrapped.py", "--list-themes"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(list_proc.returncode, 0, msg=list_proc.stderr)
+        self.assertIn("2026-op-art", list_proc.stdout)
+        self.assertIn("2026", list_proc.stdout)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            ok_html = tmp_path / "themed.html"
+            ok_proc = subprocess.run(
+                [
+                    sys.executable,
+                    "build_wrapped.py",
+                    "--mock",
+                    "--theme",
+                    "2026-op-art",
+                    "--output",
+                    str(ok_html),
+                ],
+                cwd=PROJECT_ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertEqual(ok_proc.returncode, 0, msg=ok_proc.stderr)
+            self.assertTrue(ok_html.exists())
+            ok_text = ok_html.read_text(encoding="utf-8")
+            self._assert_theme_agnostic_shell(ok_text)
+            self.assertIn('data-theme="2026-op-art"', ok_text)
+
+            bad_html = tmp_path / "invalid_theme.html"
+            bad_proc = subprocess.run(
+                [
+                    sys.executable,
+                    "build_wrapped.py",
+                    "--mock",
+                    "--theme",
+                    "does-not-exist",
+                    "--output",
+                    str(bad_html),
+                ],
+                cwd=PROJECT_ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertNotEqual(bad_proc.returncode, 0)
+            self.assertIn("2026-op-art", bad_proc.stderr)
+            self.assertFalse(bad_html.exists())
+
+    def test_custom_three_slide_theme_renders_end_to_end(self) -> None:
+        """Verify an arbitrary 3-slide custom theme without vendor JS renders end-to-end."""
+        report = build_wrapped_report(generate_mock_tricount(year=2026, seed=42), year=2026)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            custom_templates = tmp_root / "templates"
+            custom_templates.mkdir()
+
+            for shared_file in ("shell.html", "shell.css", "player.js"):
+                shutil.copy2(DEFAULT_TEMPLATES_DIR / shared_file, custom_templates / shared_file)
+
+            mini_dir = custom_templates / "themes" / "mini-3"
+            mini_dir.mkdir(parents=True)
+            (mini_dir / "theme.json").write_text(
+                json.dumps(
+                    {
+                        "id": "mini-3",
+                        "name": "Mini Three",
+                        "year": 2027,
+                        "description": "Minimal 3-slide custom theme for contract testing.",
+                        "template": "slides.html",
+                        "css": "theme.css",
+                        "js": "theme.js",
+                        "vendor_js": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (mini_dir / "slides.html").write_text(
+                '{% extends "shell.html" %}\n'
+                "{% block theme_slides %}\n"
+                '<article class="slide" data-slide="0"><h1>Portada</h1></article>\n'
+                '<article class="slide" data-slide="1"><h2>Totales</h2></article>\n'
+                '<article class="slide" data-slide="2"><h2>Cierre</h2></article>\n'
+                "{% endblock %}\n",
+                encoding="utf-8",
+            )
+            (mini_dir / "theme.css").write_text(
+                ".mini-3-marker { --footer-bg: #222222; }\n",
+                encoding="utf-8",
+            )
+            (mini_dir / "theme.js").write_text(
+                "(function () {\n"
+                "  window.TricountPlayer.registerTheme({\n"
+                '    id: "mini-3",\n'
+                "    slides: [\n"
+                '      { id: "cover", num: "01", name: "Portada", light: true },\n'
+                '      { id: "totals", num: "02", name: "Totales", light: false },\n'
+                '      { id: "summary", num: "03", name: "Cierre", light: true }\n'
+                "    ],\n"
+                "    mount: function () {}\n"
+                "  });\n"
+                "})();\n",
+                encoding="utf-8",
+            )
+
+            discovered = list_available_themes(templates_dir=custom_templates)
+            self.assertEqual([item.id for item in discovered], ["mini-3"])
+
+            out_path = tmp_root / "mini_3.html"
+            rendered = render_wrapped_html(
+                report,
+                out_path,
+                templates_dir=custom_templates,
+                theme="mini-3",
+            )
+            self.assertTrue(rendered.exists())
+            html_text = rendered.read_text(encoding="utf-8")
+
+        self._assert_theme_agnostic_shell(html_text)
+        embedded = self._extract_embedded_report(html_text)
+        self.assertEqual(embedded["meta"]["year"], 2026)
+        self.assertIn('data-theme="mini-3"', html_text)
+        self.assertEqual(len(re.findall(r'data-slide=["\']\d+["\']', html_text)), 3)
+        self.assertIn(".mini-3-marker", html_text)
+        self.assertIn('id: "mini-3"', html_text)
+        # Theme declared vendor_js=[] so vendored GSAP UMD bundle must not be inlined.
+        self.assertEqual(len(re.findall(r"<script>", html_text)), 2)
+        self.assertNotIn("GreenSock", html_text)
 
     def test_renderer_escapes_script_closing_tags(self) -> None:
         """Verify </script> inside expense descriptions cannot break embedded JSON."""
@@ -1733,13 +1918,8 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             render_wrapped_html(report, out_path)
             html_text = out_path.read_text(encoding="utf-8")
 
-        match = re.search(
-            r'<script\s+id=["\']wrapped-data["\']\s+type=["\']application/json["\']>(.*?)</script>',
-            html_text,
-            re.DOTALL,
-        )
-        self.assertIsNotNone(match)
-        parsed = json.loads(match.group(1))
+        self._assert_theme_agnostic_shell(html_text)
+        parsed = self._extract_embedded_report(html_text)
         self.assertEqual(parsed["epic_expenses"][0]["description"], "</script><!--boom-->")
 
     def test_cli_mock_and_empty_year_exit_code(self) -> None:

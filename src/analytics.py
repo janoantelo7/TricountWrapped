@@ -22,6 +22,8 @@ from src.models import (
     TricountData,
 )
 
+REPORT_SCHEMA_VERSION = "1.1"
+
 TWO_DECIMALS = Decimal("0.01")
 ZERO = Decimal("0.00")
 HUNDRED = Decimal("100")
@@ -169,9 +171,11 @@ class ReportMeta:
     currency_symbol: str
     participants: tuple[str, ...]
     generated_at: str
+    schema_version: str = REPORT_SCHEMA_VERSION
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "schema_version": self.schema_version,
             "title": self.title,
             "emoji": self.emoji,
             "period_label": self.period_label,
@@ -242,11 +246,15 @@ class RivalryReport:
     top_by_count_name: str
     top_by_amount_name: str
     tagline: str
+    top_by_count_id: str | None = None
+    top_by_amount_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "payers": [payer.to_dict() for payer in self.payers],
+            "top_by_count_id": self.top_by_count_id,
             "top_by_count_name": self.top_by_count_name,
+            "top_by_amount_id": self.top_by_amount_id,
             "top_by_amount_name": self.top_by_amount_name,
             "tagline": self.tagline,
         }
@@ -328,15 +336,19 @@ class CategoryItem:
 
 @dataclass(frozen=True)
 class CategoriesReport:
-    """Top expense categories ranked by total amount and by frequency."""
+    """Expense categories ranked by total amount and by frequency (top 5 and full lists)."""
 
     by_amount: tuple[CategoryItem, ...]
     by_frequency: tuple[CategoryItem, ...]
+    all_by_amount: tuple[CategoryItem, ...] = ()
+    all_by_count: tuple[CategoryItem, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "by_amount": [item.to_dict() for item in self.by_amount],
             "by_frequency": [item.to_dict() for item in self.by_frequency],
+            "all_by_amount": [item.to_dict() for item in self.all_by_amount],
+            "all_by_count": [item.to_dict() for item in self.all_by_count],
         }
 
 
@@ -821,6 +833,11 @@ def _resolve_year_filter(year: int | Literal["all"] | None) -> int | None:
     raise ValueError(f"Invalid year filter: {year!r}")
 
 
+# =============================================================================
+# Pure financial & statistical aggregation helpers
+# =============================================================================
+
+
 def _build_participants_list(
     participants: tuple[Participant, ...],
     expenses: list[Expense],
@@ -850,29 +867,13 @@ def _build_participants_list(
     return tuple(names)
 
 
-def _compute_fun_comparison(total_spent: Decimal) -> FunComparison:
-    """Compute a playful unit-based comparison for the total spent."""
-    if total_spent >= Decimal("7.00"):
-        label = "cafés de especialidad"
-        unit_price = Decimal("3.50")
-    elif total_spent >= Decimal("3.00"):
-        label = "cafés solos"
-        unit_price = Decimal("1.50")
-    else:
-        label = "chicles de menta"
-        unit_price = Decimal("0.20")
-
-    count = max(1, int((total_spent / unit_price).to_integral_value(rounding=ROUND_HALF_UP)))
-    return FunComparison(label=label, count=count, unit_price=unit_price)
-
-
 def _build_rivalry(
     expenses: list[Expense],
     participants: tuple[Participant, ...],
     total_spent: Decimal,
     currency: str,
 ) -> RivalryReport:
-    """Build payer comparison statistics and N-participant rivalry tagline."""
+    """Build payer comparison statistics and N-participant rivalry report."""
     participant_names: dict[str, str] = {
         p.id: (p.name.strip() or "Participante") for p in participants
     }
@@ -941,57 +942,15 @@ def _build_rivalry(
     )
     top_by_amount = payers_sorted[0]
     top_by_count = max(payer_stats, key=lambda p: (p.count, p.total, -len(p.name)))
-
-    active_payers = [p for p in payers_sorted if p.count > 0]
-    total_pct_spread = (
-        max(p.total_pct for p in payers_sorted) - min(p.total_pct for p in payers_sorted)
-        if len(payers_sorted) >= 2
-        else ZERO
-    )
-    count_pct_spread = (
-        max(p.count_pct for p in payers_sorted) - min(p.count_pct for p in payers_sorted)
-        if len(payers_sorted) >= 2
-        else ZERO
-    )
-
-    if len(active_payers) <= 1:
-        if len(payers_sorted) <= 1:
-            tagline = (
-                f"{top_by_amount.name} asumió todos los tickets de este periodo."
-            )
-        else:
-            tagline = (
-                f"{top_by_amount.name} ha tirado del carro en solitario este periodo. "
-                "¡Habrá que compensarlo!"
-            )
-    elif (
-        len(payers_sorted) >= 2
-        and total_pct_spread <= Decimal("2.00")
-        and count_pct_spread <= Decimal("2.00")
-    ):
-        if len(payers_sorted) > 2:
-            tagline = (
-                f"Empate técnico entre los {len(payers_sorted)}: "
-                "ni un Bizum de más ni un ticket de menos."
-            )
-        else:
-            tagline = "Empate técnico de manual: ni un Bizum de más ni un ticket de menos."
-    elif top_by_count.id == top_by_amount.id:
-        tagline = (
-            f"{top_by_amount.name} domina el marcador en todo: más tickets y más dinero adelantado. "
-            "El resto toca devolverlo en cenas."
-        )
-    else:
-        tagline = (
-            f"{top_by_count.name} pasa la tarjeta a todas horas, pero {top_by_amount.name} "
-            "aparece cuando toca soltar la artillería pesada."
-        )
+    tagline = _build_rivalry_tagline(payers_sorted, top_by_count, top_by_amount)
 
     return RivalryReport(
         payers=payers_sorted,
         top_by_count_name=top_by_count.name,
         top_by_amount_name=top_by_amount.name,
         tagline=tagline,
+        top_by_count_id=top_by_count.id,
+        top_by_amount_id=top_by_amount.id,
     )
 
 
@@ -1042,7 +1001,7 @@ def _resolve_expense_allocation_shares(expense: Expense) -> dict[str, Decimal] |
         base_cents_list[i] += 1
 
     ratio_shares: dict[str, Decimal] = defaultdict(lambda: ZERO)
-    for (pid, _ratio), cents in zip(ratio_items, base_cents_list):
+    for (pid, _ratio), cents in zip(ratio_items, base_cents_list, strict=True):
         ratio_shares[pid] = _quantize(
             ratio_shares[pid] + (Decimal(cents) / HUNDRED)
         )
@@ -1364,14 +1323,21 @@ def _build_categories(
             )
         )
 
-    by_amount = tuple(
-        sorted(items, key=lambda item: (-item.total, -item.count, item.key))[:5]
+    all_by_amount = tuple(
+        sorted(items, key=lambda item: (-item.total, -item.count, item.key))
     )
-    by_frequency = tuple(
-        sorted(items, key=lambda item: (-item.count, -item.total, item.key))[:5]
+    all_by_count = tuple(
+        sorted(items, key=lambda item: (-item.count, -item.total, item.key))
     )
+    by_amount = all_by_amount[:5]
+    by_frequency = all_by_count[:5]
 
-    return CategoriesReport(by_amount=by_amount, by_frequency=by_frequency)
+    return CategoriesReport(
+        by_amount=by_amount,
+        by_frequency=by_frequency,
+        all_by_amount=all_by_amount,
+        all_by_count=all_by_count,
+    )
 
 
 def _build_epic_and_smallest(
@@ -1499,6 +1465,112 @@ def _find_longest_streak(
     )
 
 
+def _build_exclusions_summary(
+    reason_counts: Counter[str],
+    *,
+    parse_skipped: int,
+    filtered_invalid: int,
+    outside_period: int,
+) -> ExclusionsSummary:
+    """Assemble an ordered ExclusionsSummary from per-reason counters."""
+    stats: list[ExclusionReasonStat] = []
+    seen: set[str] = set()
+    for reason, label in EXCLUSION_REASON_LABELS.items():
+        count = reason_counts.get(reason, 0)
+        if count > 0:
+            stats.append(ExclusionReasonStat(reason=reason, label=label, count=count))
+            seen.add(reason)
+
+    for reason in sorted(reason_counts):
+        if reason in seen:
+            continue
+        count = reason_counts[reason]
+        if count > 0:
+            stats.append(
+                ExclusionReasonStat(
+                    reason=reason,
+                    label=EXCLUSION_REASON_LABELS.get(reason, reason),
+                    count=count,
+                )
+            )
+
+    return ExclusionsSummary(
+        total_excluded=parse_skipped + filtered_invalid + outside_period,
+        parse_skipped=parse_skipped,
+        filtered_invalid=filtered_invalid,
+        outside_period=outside_period,
+        by_reason=tuple(stats),
+    )
+
+
+# =============================================================================
+# Default editorial presentation & metaphor builders
+# =============================================================================
+
+
+def _compute_fun_comparison(total_spent: Decimal) -> FunComparison:
+    """Compute a playful unit-based comparison for the total spent."""
+    if total_spent >= Decimal("7.00"):
+        label = "cafés de especialidad"
+        unit_price = Decimal("3.50")
+    elif total_spent >= Decimal("3.00"):
+        label = "cafés solos"
+        unit_price = Decimal("1.50")
+    else:
+        label = "chicles de menta"
+        unit_price = Decimal("0.20")
+
+    count = max(1, int((total_spent / unit_price).to_integral_value(rounding=ROUND_HALF_UP)))
+    return FunComparison(label=label, count=count, unit_price=unit_price)
+
+
+def _build_rivalry_tagline(
+    payers_sorted: tuple[PayerStat, ...],
+    top_by_count: PayerStat,
+    top_by_amount: PayerStat,
+) -> str:
+    """Generate the default Spanish editorial tagline describing payer rivalry."""
+    active_payers = [p for p in payers_sorted if p.count > 0]
+    total_pct_spread = (
+        max(p.total_pct for p in payers_sorted) - min(p.total_pct for p in payers_sorted)
+        if len(payers_sorted) >= 2
+        else ZERO
+    )
+    count_pct_spread = (
+        max(p.count_pct for p in payers_sorted) - min(p.count_pct for p in payers_sorted)
+        if len(payers_sorted) >= 2
+        else ZERO
+    )
+
+    if len(active_payers) <= 1:
+        if len(payers_sorted) <= 1:
+            return f"{top_by_amount.name} asumió todos los tickets de este periodo."
+        return (
+            f"{top_by_amount.name} ha tirado del carro en solitario este periodo. "
+            "¡Habrá que compensarlo!"
+        )
+    if (
+        len(payers_sorted) >= 2
+        and total_pct_spread <= Decimal("2.00")
+        and count_pct_spread <= Decimal("2.00")
+    ):
+        if len(payers_sorted) > 2:
+            return (
+                f"Empate técnico entre los {len(payers_sorted)}: "
+                "ni un Bizum de más ni un ticket de menos."
+            )
+        return "Empate técnico de manual: ni un Bizum de más ni un ticket de menos."
+    if top_by_count.id == top_by_amount.id:
+        return (
+            f"{top_by_amount.name} domina el marcador en todo: más tickets y más dinero adelantado. "
+            "El resto toca devolverlo en cenas."
+        )
+    return (
+        f"{top_by_count.name} pasa la tarjeta a todas horas, pero {top_by_amount.name} "
+        "aparece cuando toca soltar la artillería pesada."
+    )
+
+
 def _build_summary(
     totals: ReportTotals,
     rivalry: RivalryReport,
@@ -1514,6 +1586,11 @@ def _build_summary(
         max(p.total_pct for p in payers) - min(p.total_pct for p in payers)
         if participant_count >= 2
         else ZERO
+    )
+    different_leaders = (
+        rivalry.top_by_count_id != rivalry.top_by_amount_id
+        if rivalry.top_by_count_id is not None and rivalry.top_by_amount_id is not None
+        else rivalry.top_by_count_name != rivalry.top_by_amount_name
     )
 
     if participant_count >= 2 and total_pct_spread <= Decimal("5.00"):
@@ -1534,7 +1611,7 @@ def _build_summary(
                 f"Os repartís la cuenta casi al milímetro {split_detail} "
                 f"con «{top_category.display_label}» en lo más alto."
             )
-    elif participant_count >= 2 and rivalry.top_by_count_name != rivalry.top_by_amount_name:
+    elif participant_count >= 2 and different_leaders:
         archetype_title = "Estratega y Metralleta"
         archetype_subtitle = (
             f"{rivalry.top_by_count_name} dispara en los pagos del día a día y "
@@ -1598,42 +1675,9 @@ def _build_summary(
     )
 
 
-def _build_exclusions_summary(
-    reason_counts: Counter[str],
-    *,
-    parse_skipped: int,
-    filtered_invalid: int,
-    outside_period: int,
-) -> ExclusionsSummary:
-    """Assemble an ordered ExclusionsSummary from per-reason counters."""
-    stats: list[ExclusionReasonStat] = []
-    seen: set[str] = set()
-    for reason, label in EXCLUSION_REASON_LABELS.items():
-        count = reason_counts.get(reason, 0)
-        if count > 0:
-            stats.append(ExclusionReasonStat(reason=reason, label=label, count=count))
-            seen.add(reason)
-
-    for reason in sorted(reason_counts):
-        if reason in seen:
-            continue
-        count = reason_counts[reason]
-        if count > 0:
-            stats.append(
-                ExclusionReasonStat(
-                    reason=reason,
-                    label=EXCLUSION_REASON_LABELS.get(reason, reason),
-                    count=count,
-                )
-            )
-
-    return ExclusionsSummary(
-        total_excluded=parse_skipped + filtered_invalid + outside_period,
-        parse_skipped=parse_skipped,
-        filtered_invalid=filtered_invalid,
-        outside_period=outside_period,
-        by_reason=tuple(stats),
-    )
+# =============================================================================
+# Top-level report assembly
+# =============================================================================
 
 
 def build_wrapped_report(

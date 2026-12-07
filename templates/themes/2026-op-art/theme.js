@@ -1,314 +1,29 @@
 /* ==========================================================================
-   Tricount Wrapped — Editorial Op-Art & Retro Receipt
-   100% offline vanilla JS with zero external dependencies.
+   Tricount Wrapped — 2026 Theme (Editorial Op-Art & Retro Receipt)
+   Registers the 8-slide 2026 experience onto window.TricountPlayer.
+   100% offline vanilla ES5-compatible JS.
    ========================================================================== */
 
 (function () {
   "use strict";
 
-  var TOTAL_SLIDES = 8;
+  if (!window.TricountPlayer || typeof window.TricountPlayer.registerTheme !== "function") {
+    return;
+  }
+
   var SLIDE_DURATION_MS = 6000;
   var SUSPENSE_SLIDE_DURATION_MS = 7500;
   var RIVALRY_SUSPENSE_MS = 1450;
   var EPIC_SUSPENSE_MS = 1350;
-  var SVG_NS = "http://www.w3.org/2000/svg";
-
-  /* Alternating Light (even indices: 0, 2, 4, 6) and Dark (odd indices: 1, 3, 5, 7) */
-  var SLIDE_META = [
-    { num: "01", name: "Portada", light: true },
-    { num: "02", name: "El gran total", light: false },
-    { num: "03", name: "El gran duelo", light: true },
-    { num: "04", name: "El capricho del año", light: false },
-    { num: "05", name: "El micro-gasto", light: true },
-    { num: "06", name: "Vuestro ADN de gastos", light: false },
-    { num: "07", name: "Ritmo del año", light: true },
-    { num: "08", name: "El ticket final", light: false }
-  ];
-
   var ZINE_TILTS = ["-0.85deg", "0.55deg", "-0.45deg", "0.65deg", "-0.55deg"];
 
-  var dataEl = document.getElementById("wrapped-data");
-  if (!dataEl) {
-    return;
-  }
-
-  var report = {};
-  try {
-    report = JSON.parse(dataEl.textContent || "{}");
-  } catch (err) {
-    console.error("Failed to parse #wrapped-data JSON:", err);
-    return;
-  }
-
-  var meta = report.meta || {};
-  var totals = report.totals || {};
-  var rivalry = report.rivalry || {};
-  var balances = report.balances || {};
-  var monthly = report.monthly || {};
-  var categories = report.categories || {};
-  var epicExpenses = Array.isArray(report.epic_expenses) ? report.epic_expenses : [];
-  var smallestExpense = report.smallest_expense || null;
-  var habits = report.habits || {};
-  var summary = report.summary || {};
-
-  var playerEl = document.getElementById("story-player");
-  var progressBarsEl = document.getElementById("progress-bars");
-  var slides = Array.prototype.slice.call(document.querySelectorAll(".slide"));
-  var btnPrev = document.getElementById("btn-prev");
-  var btnNext = document.getElementById("btn-next");
-  var btnPause = document.getElementById("btn-pause");
-  var btnChapters = document.getElementById("btn-chapters");
-  var btnCloseChapters = document.getElementById("btn-close-chapters");
-  var chapterDrawerEl = document.getElementById("chapter-drawer");
-  var chapterListEl = document.getElementById("chapter-list");
-  var iconPause = document.getElementById("icon-pause");
-  var iconPlay = document.getElementById("icon-play");
-  var storyFooterEl = document.getElementById("story-footer");
-  var footerDownloadWrap = document.getElementById("footer-download-wrap");
-  var btnDownload = document.getElementById("btn-download-png");
-  var btnDownloadLabel = document.getElementById("btn-download-label");
-  var btnReplay = document.getElementById("btn-replay");
-
-  var state = {
-    currentIndex: 0,
-    elapsedMs: 0,
-    lastFrameTs: 0,
-    manualPaused: false,
-    holdPaused: false,
-    drawerOpen: false,
-    lastDirection: "next",
-    activeRafIds: [],
-    activeTimerIds: [],
-    activeTimeline: null,
-    activeSubAnimations: [],
-    activeSplits: [],
-    progressFills: [],
-    s7PeakCenterX: null
-  };
+  var s7PeakCenterX = null;
 
   /* ------------------------------------------------------------------------
-     GSAP Engine Bootstrap (Offline Vendored UMD + Editorial Custom Eases)
+     Theme-Specific Copy & Date Helpers
      ------------------------------------------------------------------------ */
 
-  var gsapLib = window.gsap || null;
-  var SplitTextPlugin = window.SplitText || null;
-  var DrawSVG = window.DrawSVGPlugin || null;
-  var CustomEasePlugin = window.CustomEase || null;
-
-  var EASE_EDITORIAL = "power4.out";
-  var EASE_STAMP = "back.out(1.75)";
-  var EASE_CARD_POP = "back.out(1.35)";
-
-  if (gsapLib) {
-    var pluginsToRegister = [];
-    if (SplitTextPlugin) {
-      pluginsToRegister.push(SplitTextPlugin);
-    }
-    if (DrawSVG) {
-      pluginsToRegister.push(DrawSVG);
-    }
-    if (CustomEasePlugin) {
-      pluginsToRegister.push(CustomEasePlugin);
-    }
-    if (pluginsToRegister.length > 0) {
-      gsapLib.registerPlugin.apply(gsapLib, pluginsToRegister);
-    }
-    if (CustomEasePlugin && typeof CustomEasePlugin.create === "function") {
-      EASE_EDITORIAL = CustomEasePlugin.create("editorialOut", "M0,0 C0.12,0.88 0.22,1 1,1");
-      EASE_STAMP = CustomEasePlugin.create(
-        "stampThud",
-        "M0,0 C0.14,0.94 0.3,1.16 0.54,1.02 0.74,0.98 0.88,1 1,1"
-      );
-      EASE_CARD_POP = CustomEasePlugin.create(
-        "cardPop",
-        "M0,0 C0.16,0.92 0.34,1.07 0.62,1.01 0.82,0.99 0.92,1 1,1"
-      );
-    }
-    if (playerEl) {
-      playerEl.classList.add("has-gsap");
-    }
-  }
-
-  /* ------------------------------------------------------------------------
-     Utility & Animation Lifecycle Helpers
-     ------------------------------------------------------------------------ */
-
-  function isReducedMotion() {
-    return Boolean(
-      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    );
-  }
-
-  function isPlaybackPaused() {
-    return Boolean(state.manualPaused || state.holdPaused || state.drawerOpen || document.hidden);
-  }
-
-  function getSlideDurationMs(index) {
-    return index === 2 || index === 3 ? SUSPENSE_SLIDE_DURATION_MS : SLIDE_DURATION_MS;
-  }
-
-  function registerSplit(el, vars) {
-    if (!SplitTextPlugin || !el) {
-      return null;
-    }
-    var split = SplitTextPlugin.create(el, vars);
-    state.activeSplits.push(split);
-    return split;
-  }
-
-  function syncSlideTimelinePause() {
-    var paused = isPlaybackPaused();
-    if (state.activeTimeline) {
-      state.activeTimeline.paused(paused);
-    }
-    state.activeSubAnimations.forEach(function (anim) {
-      if (anim && typeof anim.paused === "function") {
-        anim.paused(paused);
-      }
-    });
-  }
-
-  function cancelSlideAnimations() {
-    state.activeRafIds.forEach(function (rafId) {
-      cancelAnimationFrame(rafId);
-    });
-    state.activeRafIds = [];
-
-    state.activeTimerIds.forEach(function (timerId) {
-      clearTimeout(timerId);
-    });
-    state.activeTimerIds = [];
-
-    if (state.activeTimeline) {
-      state.activeTimeline.kill();
-      state.activeTimeline = null;
-    }
-
-    state.activeSubAnimations.forEach(function (anim) {
-      if (anim && typeof anim.kill === "function") {
-        anim.kill();
-      }
-    });
-    state.activeSubAnimations = [];
-
-    state.activeSplits.forEach(function (split) {
-      if (split && typeof split.revert === "function") {
-        split.revert();
-      }
-    });
-    state.activeSplits = [];
-  }
-
-  function scheduleTimeout(fn, delayMs) {
-    var id = setTimeout(function () {
-      state.activeTimerIds = state.activeTimerIds.filter(function (item) {
-        return item !== id;
-      });
-      fn();
-    }, delayMs);
-    state.activeTimerIds.push(id);
-    return id;
-  }
-
-  function triggerBump(el) {
-    if (!el || isReducedMotion()) {
-      return;
-    }
-    el.classList.remove("number-bump");
-    void el.offsetWidth;
-    el.classList.add("number-bump");
-  }
-
-  function animateValue(opts) {
-    var from = Number(opts.from || 0);
-    var to = Number(opts.to || 0);
-    var durationMs = Math.max(100, Number(opts.durationMs || 800));
-    var delayMs = Math.max(0, Number(opts.delayMs || 0));
-    var onUpdate = opts.onUpdate;
-    var onDone = opts.onDone;
-
-    if (isReducedMotion() || !isFinite(to)) {
-      if (onUpdate) {
-        onUpdate(to);
-      }
-      if (onDone) {
-        onDone();
-      }
-      return;
-    }
-
-    if (onUpdate) {
-      onUpdate(from);
-    }
-
-    function startRaf() {
-      var startTs = performance.now();
-      var rafId = null;
-
-      function step(now) {
-        var progress = Math.min(1, (now - startTs) / durationMs);
-        var eased = progress === 1 ? 1 : 1 - Math.pow(2, -10 * progress);
-        var currentVal = from + (to - from) * eased;
-        if (onUpdate) {
-          onUpdate(currentVal);
-        }
-        if (progress < 1) {
-          rafId = requestAnimationFrame(step);
-          state.activeRafIds.push(rafId);
-        } else if (onDone) {
-          onDone();
-        }
-      }
-
-      rafId = requestAnimationFrame(step);
-      state.activeRafIds.push(rafId);
-    }
-
-    if (delayMs > 0) {
-      scheduleTimeout(startRaf, delayMs);
-    } else {
-      startRaf();
-    }
-  }
-
-  function formatSpanishNumber(value, decimals) {
-    var num = Number(value);
-    if (!isFinite(num)) {
-      num = 0;
-    }
-    var fixed = num.toFixed(decimals);
-    var parts = fixed.split(".");
-    var intPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-    return decimals > 0 ? intPart + "," + parts[1] : intPart;
-  }
-
-  function formatCurrency(value, symbol) {
-    var sym = symbol || meta.currency_symbol || "€";
-    return formatSpanishNumber(value, 2) + " " + sym;
-  }
-
-  function formatPct(value) {
-    var num = Number(value);
-    if (!isFinite(num)) {
-      return "0%";
-    }
-    return formatSpanishNumber(num, num % 1 === 0 ? 0 : 1) + "%";
-  }
-
-  function joinParticipants(list) {
-    if (!Array.isArray(list) || list.length === 0) {
-      return "El grupo";
-    }
-    if (list.length === 1) {
-      return String(list[0]);
-    }
-    if (list.length === 2) {
-      return String(list[0]) + " & " + String(list[1]);
-    }
-    return list.slice(0, -1).join(", ") + " y " + list[list.length - 1];
-  }
-
-  function getParticipantCopy() {
+  function getParticipantCopy(meta) {
     var participantsList = Array.isArray(meta.participants) ? meta.participants : [];
     var count = participantsList.length;
     if (count === 1) {
@@ -362,159 +77,58 @@
     };
   }
 
-  function createSvgElement(tag, attrs) {
-    var el = document.createElementNS(SVG_NS, tag);
-    if (attrs) {
-      Object.keys(attrs).forEach(function (key) {
-        el.setAttribute(key, String(attrs[key]));
-      });
+  function getMonthYear(m) {
+    if (!m) {
+      return null;
     }
-    return el;
-  }
-
-  function slugifyPeriod(text) {
-    return (
-      String(text || "wrapped")
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .replace(/[^a-z0-9]+/g, "_")
-        .replace(/^_+|_+$/g, "") || "wrapped"
-    );
-  }
-
-  /* ------------------------------------------------------------------------
-     Header & Chapter Drawer
-     ------------------------------------------------------------------------ */
-
-  function renderHeader() {
-    var titleEl = document.getElementById("header-title");
-    if (titleEl) {
-      var titleText = meta.title || "Tricount Wrapped";
-      var periodText = meta.period_label ? " · " + meta.period_label : "";
-      titleEl.textContent = titleText + periodText;
+    if (m.year != null && isFinite(Number(m.year))) {
+      return Number(m.year);
     }
-
-    progressBarsEl.innerHTML = "";
-    state.progressFills = [];
-    for (var i = 0; i < TOTAL_SLIDES; i++) {
-      var track = document.createElement("div");
-      track.className = "progress-track";
-      var fill = document.createElement("div");
-      fill.className = "progress-fill";
-      track.appendChild(fill);
-      progressBarsEl.appendChild(track);
-      state.progressFills.push(fill);
-    }
-
-    renderChapterList();
-  }
-
-  function getSlideChapterName(item, idx) {
-    if (meta.is_all_time) {
-      if (idx === 3) {
-        return "El gran capricho";
-      }
-      if (idx === 6) {
-        return "Ritmo mes a mes";
+    if (m.key) {
+      var match = /^(\d{4})-/.exec(String(m.key));
+      if (match) {
+        return Number(match[1]);
       }
     }
-    return item.name;
+    return null;
   }
 
-  function renderChapterList() {
-    if (!chapterListEl) {
+  function formatMonthLabel(m, isMultiYear) {
+    if (!m) {
+      return "";
+    }
+    var base = String(m.label || m.short_label || "");
+    var yr = getMonthYear(m);
+    if (isMultiYear && yr != null && base.indexOf(String(yr)) === -1) {
+      return base ? base + " " + yr : String(yr);
+    }
+    return base;
+  }
+
+  function centerSlide7PeakBar() {
+    var svgHost = document.getElementById("s7-svg-host");
+    if (!svgHost || !svgHost.classList.contains("is-scrollable") || s7PeakCenterX == null) {
       return;
     }
-    chapterListEl.innerHTML = "";
-    SLIDE_META.forEach(function (item, idx) {
-      var li = document.createElement("li");
-      li.className = "chapter-item";
-
-      var btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "chapter-item-btn" + (idx === state.currentIndex ? " is-current" : "");
-      btn.setAttribute("data-chapter-idx", String(idx));
-
-      var num = document.createElement("span");
-      num.className = "chapter-num";
-      num.textContent = item.num;
-
-      var name = document.createElement("span");
-      name.className = "chapter-name";
-      name.textContent = getSlideChapterName(item, idx);
-
-      var tone = document.createElement("span");
-      tone.className = "chapter-tone";
-      tone.textContent = idx === state.currentIndex ? "ACTUAL" : "IR →";
-
-      btn.appendChild(num);
-      btn.appendChild(name);
-      btn.appendChild(tone);
-
-      btn.addEventListener("click", function (ev) {
-        ev.stopPropagation();
-        toggleChapterDrawer(false);
-        goToSlide(idx, idx < state.currentIndex ? "prev" : "next");
-      });
-
-      li.appendChild(btn);
-      chapterListEl.appendChild(li);
-    });
-  }
-
-  function toggleChapterDrawer(open) {
-    if (!chapterDrawerEl) {
-      return;
+    var viewW = svgHost.clientWidth;
+    if (viewW > 0) {
+      svgHost.scrollLeft = Math.max(0, Math.round(s7PeakCenterX - viewW / 2));
     }
-    var nextOpen = typeof open === "boolean" ? open : !state.drawerOpen;
-    state.drawerOpen = nextOpen;
-    chapterDrawerEl.classList.toggle("is-hidden", !nextOpen);
-    if (btnChapters) {
-      btnChapters.setAttribute("aria-expanded", nextOpen ? "true" : "false");
-    }
-    if (nextOpen) {
-      renderChapterList();
-      if (gsapLib && !isReducedMotion()) {
-        var items = chapterDrawerEl.querySelectorAll(".chapter-item");
-        gsapLib.killTweensOf(chapterDrawerEl);
-        gsapLib.killTweensOf(items);
-        gsapLib.fromTo(
-          chapterDrawerEl,
-          { opacity: 0, y: -12 },
-          { opacity: 1, y: 0, duration: 0.24, ease: EASE_EDITORIAL, clearProps: "transform" }
-        );
-        if (items.length) {
-          gsapLib.fromTo(
-            items,
-            { opacity: 0, x: -12 },
-            {
-              opacity: 1,
-              x: 0,
-              duration: 0.28,
-              stagger: 0.03,
-              ease: EASE_EDITORIAL,
-              clearProps: "transform"
-            }
-          );
-        }
-      }
-    }
-    updatePauseUi();
   }
 
   /* ------------------------------------------------------------------------
      Slide 1 (LIGHT): Editorial Cover
      ------------------------------------------------------------------------ */
 
-  function renderSlide1Cover() {
+  function renderSlide1Cover(ctx) {
+    var meta = ctx.meta;
     var periodEl = document.getElementById("s1-period");
     var editionEl = document.getElementById("s1-edition");
     var yearEl = document.getElementById("s1-year");
     var titleEl = document.getElementById("s1-title");
     var participantsEl = document.getElementById("s1-participants");
     var subtitleEl = document.getElementById("s1-subtitle");
-    var copy = getParticipantCopy();
+    var copy = getParticipantCopy(meta);
 
     if (periodEl) {
       periodEl.textContent = "TRICOUNT WRAPPED";
@@ -556,12 +170,14 @@
     }
   }
 
-  function animateSlide1CoverGsap() {
+  function animateSlide1CoverGsap(ctx) {
+    var gsapLib = ctx.gsap;
+    var DrawSVG = ctx.plugins.DrawSVGPlugin;
     if (!gsapLib) {
       return;
     }
 
-    var slideEl = slides[0];
+    var slideEl = ctx.slides[0];
     if (!slideEl) {
       return;
     }
@@ -587,7 +203,7 @@
     gsapLib.set(bottomRects, { clearProps: "all" });
     gsapLib.set(stamps, { clearProps: "all" });
 
-    if (isReducedMotion()) {
+    if (ctx.helpers.isReducedMotion()) {
       return;
     }
 
@@ -601,7 +217,7 @@
           transformOrigin: "50% 0%",
           duration: 0.42,
           stagger: { each: 0.018, from: "start" },
-          ease: EASE_EDITORIAL
+          ease: ctx.eases.editorial
         },
         0
       );
@@ -615,7 +231,7 @@
           transformOrigin: "50% 100%",
           duration: 0.42,
           stagger: { each: 0.018, from: "end" },
-          ease: EASE_EDITORIAL
+          ease: ctx.eases.editorial
         },
         0.04
       );
@@ -628,7 +244,7 @@
           clipPath: "inset(0 100% 0 0)",
           opacity: 0,
           duration: 0.5,
-          ease: EASE_EDITORIAL
+          ease: ctx.eases.editorial
         },
         0.06
       );
@@ -644,7 +260,7 @@
     }
 
     if (yearEl) {
-      var yearSplit = registerSplit(yearEl, {
+      var yearSplit = ctx.player.registerSplit(yearEl, {
         type: "chars",
         mask: "chars",
         aria: "auto"
@@ -658,17 +274,17 @@
             opacity: 0,
             duration: 0.62,
             stagger: 0.06,
-            ease: EASE_STAMP
+            ease: ctx.eases.stamp
           },
           0.14
         );
       } else {
-        tl.from(yearEl, { y: 24, opacity: 0, duration: 0.55, ease: EASE_STAMP }, 0.14);
+        tl.from(yearEl, { y: 24, opacity: 0, duration: 0.55, ease: ctx.eases.stamp }, 0.14);
       }
     }
 
     if (titleEl) {
-      var titleSplit = registerSplit(titleEl, {
+      var titleSplit = ctx.player.registerSplit(titleEl, {
         type: "lines,words",
         mask: "lines",
         aria: "auto"
@@ -681,12 +297,12 @@
             opacity: 0,
             duration: 0.52,
             stagger: 0.06,
-            ease: EASE_EDITORIAL
+            ease: ctx.eases.editorial
           },
           0.36
         );
       } else {
-        tl.from(titleEl, { y: 18, opacity: 0, duration: 0.48, ease: EASE_EDITORIAL }, 0.36);
+        tl.from(titleEl, { y: 18, opacity: 0, duration: 0.48, ease: ctx.eases.editorial }, 0.36);
       }
     }
 
@@ -701,7 +317,7 @@
           },
           duration: 0.46,
           stagger: 0.1,
-          ease: EASE_STAMP
+          ease: ctx.eases.stamp
         },
         0.56
       );
@@ -728,14 +344,14 @@
           y: 12,
           opacity: 0,
           duration: 0.42,
-          ease: EASE_EDITORIAL
+          ease: ctx.eases.editorial
         },
         0.72
       );
     }
 
     if (subtitleEl) {
-      var subSplit = registerSplit(subtitleEl, {
+      var subSplit = ctx.player.registerSplit(subtitleEl, {
         type: "lines",
         mask: "lines",
         aria: "auto"
@@ -748,7 +364,7 @@
             opacity: 0,
             duration: 0.48,
             stagger: 0.08,
-            ease: EASE_EDITORIAL
+            ease: ctx.eases.editorial
           },
           0.78
         );
@@ -762,7 +378,7 @@
           x: -14,
           opacity: 0,
           duration: 0.4,
-          ease: EASE_EDITORIAL
+          ease: ctx.eases.editorial
         },
         0.96
       );
@@ -777,25 +393,26 @@
         ease: "sine.inOut",
         delay: 1.15
       });
-      state.activeSubAnimations.push(arrowTween);
+      ctx.player.trackSubAnimation(arrowTween);
     }
 
-    state.activeTimeline = tl;
-    syncSlideTimelinePause();
+    ctx.player.setActiveTimeline(tl);
   }
 
   /* ------------------------------------------------------------------------
      Slide 2 (DARK): The Grand Total
      ------------------------------------------------------------------------ */
 
-  function renderSlide2Totals() {
+  function renderSlide2Totals(ctx) {
+    var totals = ctx.totals;
+    var helpers = ctx.helpers;
     var kickerEl = document.getElementById("s2-kicker");
     var leadEl = document.getElementById("s2-lead");
     var counterEl = document.getElementById("s2-counter");
     var countEl = document.getElementById("s2-count");
     var avgEl = document.getElementById("s2-avg");
     var funPillEl = document.getElementById("s2-fun-pill");
-    var copy = getParticipantCopy();
+    var copy = getParticipantCopy(ctx.meta);
 
     if (kickerEl) {
       kickerEl.textContent = copy.s2Kicker;
@@ -803,15 +420,16 @@
     if (leadEl) {
       leadEl.textContent = copy.s2Lead;
     }
-
     if (counterEl) {
-      counterEl.textContent = totals.total_spent_formatted || formatCurrency(totals.total_spent || 0);
+      counterEl.textContent =
+        totals.total_spent_formatted || helpers.formatCurrency(totals.total_spent || 0);
     }
     if (countEl) {
-      countEl.textContent = formatSpanishNumber(totals.expense_count || 0, 0);
+      countEl.textContent = helpers.formatSpanishNumber(totals.expense_count || 0, 0);
     }
     if (avgEl) {
-      avgEl.textContent = totals.average_ticket_formatted || formatCurrency(totals.average_ticket || 0);
+      avgEl.textContent =
+        totals.average_ticket_formatted || helpers.formatCurrency(totals.average_ticket || 0);
     }
     if (funPillEl) {
       funPillEl.innerHTML = "";
@@ -820,7 +438,7 @@
         funPillEl.appendChild(document.createTextNode("Con esto daba para unos "));
         var strong = document.createElement("strong");
         strong.className = "tabular-nums";
-        strong.textContent = formatSpanishNumber(fun.count || 0, 0) + " " + fun.label;
+        strong.textContent = helpers.formatSpanishNumber(fun.count || 0, 0) + " " + fun.label;
         funPillEl.appendChild(strong);
         funPillEl.appendChild(document.createTextNode("."));
       } else {
@@ -829,8 +447,12 @@
     }
   }
 
-  function animateSlide2TotalsGsap() {
-    var slideEl = slides[1];
+  function animateSlide2TotalsGsap(ctx) {
+    var slideEl = ctx.slides[1];
+    var gsapLib = ctx.gsap;
+    var DrawSVG = ctx.plugins.DrawSVGPlugin;
+    var helpers = ctx.helpers;
+    var totals = ctx.totals;
     if (!slideEl || !gsapLib) {
       return;
     }
@@ -848,7 +470,7 @@
     var footnote = slideEl.querySelector(".editorial-footnote");
     var footnoteMark = slideEl.querySelector(".footnote-mark");
     var funPillEl = document.getElementById("s2-fun-pill");
-    var symbol = meta.currency_symbol || "€";
+    var symbol = ctx.meta.currency_symbol || "€";
 
     gsapLib.set(
       [kickerEl, leadEl, counterBlock, counterEl, ledgerPair, footnote, footnoteMark, funPillEl],
@@ -859,17 +481,17 @@
     gsapLib.set(ledgerCells, { clearProps: "all" });
 
     var targetTotal = Number(totals.total_spent || 0);
-    var finalTotalFormatted = totals.total_spent_formatted || formatCurrency(targetTotal);
+    var finalTotalFormatted = totals.total_spent_formatted || helpers.formatCurrency(targetTotal);
     var targetCount = Number(totals.expense_count || 0);
     var targetAvg = Number(totals.average_ticket || 0);
-    var finalAvgFormatted = totals.average_ticket_formatted || formatCurrency(targetAvg);
+    var finalAvgFormatted = totals.average_ticket_formatted || helpers.formatCurrency(targetAvg);
 
-    if (isReducedMotion()) {
+    if (helpers.isReducedMotion()) {
       if (counterEl) {
         counterEl.textContent = finalTotalFormatted;
       }
       if (countEl) {
-        countEl.textContent = formatSpanishNumber(targetCount, 0);
+        countEl.textContent = helpers.formatSpanishNumber(targetCount, 0);
       }
       if (avgEl) {
         avgEl.textContent = finalAvgFormatted;
@@ -878,13 +500,13 @@
     }
 
     if (counterEl) {
-      counterEl.textContent = formatCurrency(0, symbol);
+      counterEl.textContent = helpers.formatCurrency(0, symbol);
     }
     if (countEl) {
       countEl.textContent = "0";
     }
     if (avgEl) {
-      avgEl.textContent = formatCurrency(0, symbol);
+      avgEl.textContent = helpers.formatCurrency(0, symbol);
     }
 
     var tl = gsapLib.timeline();
@@ -899,7 +521,11 @@
           0
         );
       } else {
-        tl.from(arcsTr, { scale: 0.65, opacity: 0, duration: 0.7, stagger: 0.06, ease: EASE_EDITORIAL }, 0);
+        tl.from(
+          arcsTr,
+          { scale: 0.65, opacity: 0, duration: 0.7, stagger: 0.06, ease: ctx.eases.editorial },
+          0
+        );
       }
     }
     if (arcsBl.length) {
@@ -911,20 +537,24 @@
           0.12
         );
       } else {
-        tl.from(arcsBl, { scale: 0.65, opacity: 0, duration: 0.7, stagger: 0.06, ease: EASE_EDITORIAL }, 0.12);
+        tl.from(
+          arcsBl,
+          { scale: 0.65, opacity: 0, duration: 0.7, stagger: 0.06, ease: ctx.eases.editorial },
+          0.12
+        );
       }
     }
 
     if (kickerEl) {
       tl.from(
         kickerEl,
-        { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.42, ease: EASE_EDITORIAL },
+        { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.42, ease: ctx.eases.editorial },
         0.04
       );
     }
 
     if (leadEl) {
-      var leadSplit = registerSplit(leadEl, {
+      var leadSplit = ctx.player.registerSplit(leadEl, {
         type: "words",
         mask: "words",
         aria: "auto"
@@ -932,18 +562,18 @@
       if (leadSplit && leadSplit.words.length) {
         tl.from(
           leadSplit.words,
-          { yPercent: 115, opacity: 0, duration: 0.48, stagger: 0.05, ease: EASE_EDITORIAL },
+          { yPercent: 115, opacity: 0, duration: 0.48, stagger: 0.05, ease: ctx.eases.editorial },
           0.1
         );
       } else {
-        tl.from(leadEl, { y: 14, opacity: 0, duration: 0.44, ease: EASE_EDITORIAL }, 0.1);
+        tl.from(leadEl, { y: 14, opacity: 0, duration: 0.44, ease: ctx.eases.editorial }, 0.1);
       }
     }
 
     if (counterBlock) {
       tl.from(
         counterBlock,
-        { y: 22, scale: 0.92, opacity: 0, duration: 0.52, ease: EASE_CARD_POP },
+        { y: 22, scale: 0.92, opacity: 0, duration: 0.52, ease: ctx.eases.cardPop },
         0.18
       );
     }
@@ -955,9 +585,9 @@
         {
           val: targetTotal,
           duration: 1.05,
-          ease: EASE_EDITORIAL,
+          ease: ctx.eases.editorial,
           onUpdate: function () {
-            counterEl.textContent = formatCurrency(totalProxy.val, symbol);
+            counterEl.textContent = helpers.formatCurrency(totalProxy.val, symbol);
           },
           onComplete: function () {
             counterEl.textContent = finalTotalFormatted;
@@ -983,7 +613,7 @@
     if (ledgerPair) {
       tl.from(
         ledgerPair,
-        { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.48, ease: EASE_EDITORIAL },
+        { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.48, ease: ctx.eases.editorial },
         0.38
       );
     }
@@ -991,7 +621,7 @@
     if (ledgerCells.length) {
       tl.from(
         ledgerCells,
-        { y: 14, opacity: 0, duration: 0.44, stagger: 0.1, ease: EASE_EDITORIAL },
+        { y: 14, opacity: 0, duration: 0.44, stagger: 0.1, ease: ctx.eases.editorial },
         0.44
       );
     }
@@ -1003,12 +633,12 @@
         {
           val: targetCount,
           duration: 0.72,
-          ease: EASE_EDITORIAL,
+          ease: ctx.eases.editorial,
           onUpdate: function () {
-            countEl.textContent = formatSpanishNumber(Math.round(countProxy.val), 0);
+            countEl.textContent = helpers.formatSpanishNumber(Math.round(countProxy.val), 0);
           },
           onComplete: function () {
-            countEl.textContent = formatSpanishNumber(targetCount, 0);
+            countEl.textContent = helpers.formatSpanishNumber(targetCount, 0);
           }
         },
         0.48
@@ -1022,9 +652,9 @@
         {
           val: targetAvg,
           duration: 0.8,
-          ease: EASE_EDITORIAL,
+          ease: ctx.eases.editorial,
           onUpdate: function () {
-            avgEl.textContent = formatCurrency(avgProxy.val, symbol);
+            avgEl.textContent = helpers.formatCurrency(avgProxy.val, symbol);
           },
           onComplete: function () {
             avgEl.textContent = finalAvgFormatted;
@@ -1035,7 +665,7 @@
     }
 
     if (footnote) {
-      tl.from(footnote, { y: 14, opacity: 0, duration: 0.48, ease: EASE_EDITORIAL }, 0.72);
+      tl.from(footnote, { y: 14, opacity: 0, duration: 0.48, ease: ctx.eases.editorial }, 0.72);
     }
     if (footnoteMark) {
       tl.from(
@@ -1045,65 +675,66 @@
       );
     }
 
-    state.activeTimeline = tl;
-    syncSlideTimelinePause();
+    ctx.player.setActiveTimeline(tl);
   }
 
-  function animateSlide2Totals() {
-    if (gsapLib) {
-      animateSlide2TotalsGsap();
+  function animateSlide2Totals(ctx) {
+    if (ctx.gsap) {
+      animateSlide2TotalsGsap(ctx);
       return;
     }
 
+    var helpers = ctx.helpers;
+    var totals = ctx.totals;
     var counterEl = document.getElementById("s2-counter");
     var countEl = document.getElementById("s2-count");
     var avgEl = document.getElementById("s2-avg");
-    var symbol = meta.currency_symbol || "€";
+    var symbol = ctx.meta.currency_symbol || "€";
 
     if (counterEl) {
       var targetTotal = Number(totals.total_spent || 0);
-      var finalTotalFormatted = totals.total_spent_formatted || formatCurrency(targetTotal);
-      animateValue({
+      var finalTotalFormatted = totals.total_spent_formatted || helpers.formatCurrency(targetTotal);
+      ctx.player.animateValue({
         from: 0,
         to: targetTotal,
         durationMs: 1050,
         delayMs: 140,
         onUpdate: function (val) {
-          counterEl.textContent = formatCurrency(val, symbol);
+          counterEl.textContent = helpers.formatCurrency(val, symbol);
         },
         onDone: function () {
           counterEl.textContent = finalTotalFormatted;
-          triggerBump(counterEl);
+          ctx.player.triggerBump(counterEl);
         }
       });
     }
 
     if (countEl) {
       var targetCount = Number(totals.expense_count || 0);
-      animateValue({
+      ctx.player.animateValue({
         from: 0,
         to: targetCount,
         durationMs: 700,
         delayMs: 320,
         onUpdate: function (val) {
-          countEl.textContent = formatSpanishNumber(Math.round(val), 0);
+          countEl.textContent = helpers.formatSpanishNumber(Math.round(val), 0);
         },
         onDone: function () {
-          countEl.textContent = formatSpanishNumber(targetCount, 0);
+          countEl.textContent = helpers.formatSpanishNumber(targetCount, 0);
         }
       });
     }
 
     if (avgEl) {
       var targetAvg = Number(totals.average_ticket || 0);
-      var finalAvgFormatted = totals.average_ticket_formatted || formatCurrency(targetAvg);
-      animateValue({
+      var finalAvgFormatted = totals.average_ticket_formatted || helpers.formatCurrency(targetAvg);
+      ctx.player.animateValue({
         from: 0,
         to: targetAvg,
         durationMs: 800,
         delayMs: 420,
         onUpdate: function (val) {
-          avgEl.textContent = formatCurrency(val, symbol);
+          avgEl.textContent = helpers.formatCurrency(val, symbol);
         },
         onDone: function () {
           avgEl.textContent = finalAvgFormatted;
@@ -1116,7 +747,10 @@
      Slide 3 (LIGHT): The Balance / Rivalry
      ------------------------------------------------------------------------ */
 
-  function renderSlide3Rivalry() {
+  function renderSlide3Rivalry(ctx) {
+    var rivalry = ctx.rivalry;
+    var balances = ctx.balances;
+    var helpers = ctx.helpers;
     var payersHost = document.getElementById("s3-payers");
     var taglineEl = document.getElementById("s3-tagline");
     if (!payersHost) {
@@ -1157,13 +791,22 @@
       var badges = document.createElement("div");
       badges.className = "payer-badges";
 
-      if (rivalry.top_by_amount_name && payer.name === rivalry.top_by_amount_name) {
+      var isTopAmount =
+        rivalry.top_by_amount_id && payer.id
+          ? payer.id === rivalry.top_by_amount_id
+          : Boolean(rivalry.top_by_amount_name && payer.name === rivalry.top_by_amount_name);
+      var isTopCount =
+        rivalry.top_by_count_id && payer.id
+          ? payer.id === rivalry.top_by_count_id
+          : Boolean(rivalry.top_by_count_name && payer.name === rivalry.top_by_count_name);
+
+      if (isTopAmount) {
         var bAmt = document.createElement("span");
         bAmt.className = "payer-stamp stamp-amount";
         bAmt.textContent = "Mayor importe";
         badges.appendChild(bAmt);
       }
-      if (rivalry.top_by_count_name && payer.name === rivalry.top_by_count_name) {
+      if (isTopCount) {
         var bCnt = document.createElement("span");
         bCnt.className = "payer-stamp stamp-count";
         bCnt.textContent = "Más veces";
@@ -1174,8 +817,8 @@
       var heroPct = document.createElement("span");
       heroPct.className = "payer-hero-pct tabular-nums js-payer-hero-pct";
       heroPct.setAttribute("data-target-pct", String(Number(payer.total_pct || 0)));
-      heroPct.setAttribute("data-final-text", formatPct(payer.total_pct));
-      heroPct.textContent = formatPct(payer.total_pct);
+      heroPct.setAttribute("data-final-text", helpers.formatPct(payer.total_pct));
+      heroPct.textContent = helpers.formatPct(payer.total_pct);
 
       top.appendChild(nameGroup);
       top.appendChild(heroPct);
@@ -1200,7 +843,10 @@
       amtTrack.className = "meter-track";
       var amtFill = document.createElement("div");
       amtFill.className = "meter-fill meter-fill-amount";
-      var amtWidth = Number(payer.total_pct || 0) > 0 ? Math.max(4, Math.min(100, Number(payer.total_pct || 0))) : 0;
+      var amtWidth =
+        Number(payer.total_pct || 0) > 0
+          ? Math.max(4, Math.min(100, Number(payer.total_pct || 0)))
+          : 0;
       amtFill.setAttribute("data-target-width", amtWidth + "%");
       amtFill.style.width = "0%";
       amtTrack.appendChild(amtFill);
@@ -1219,7 +865,8 @@
       var cntStrong = document.createElement("strong");
       cntStrong.className = "tabular-nums js-payer-count";
       var countNum = Number(payer.count || 0);
-      var countFinalText = countNum + (countNum === 1 ? " vez" : " veces") + " · " + formatPct(payer.count_pct);
+      var countFinalText =
+        countNum + (countNum === 1 ? " vez" : " veces") + " · " + helpers.formatPct(payer.count_pct);
       cntStrong.setAttribute("data-target-count", String(countNum));
       cntStrong.setAttribute("data-target-pct", String(Number(payer.count_pct || 0)));
       cntStrong.setAttribute("data-final-text", countFinalText);
@@ -1231,7 +878,10 @@
       cntTrack.className = "meter-track";
       var cntFill = document.createElement("div");
       cntFill.className = "meter-fill meter-fill-count";
-      var cntWidth = Number(payer.count_pct || 0) > 0 ? Math.max(4, Math.min(100, Number(payer.count_pct || 0))) : 0;
+      var cntWidth =
+        Number(payer.count_pct || 0) > 0
+          ? Math.max(4, Math.min(100, Number(payer.count_pct || 0)))
+          : 0;
       cntFill.setAttribute("data-target-width", cntWidth + "%");
       cntFill.style.width = "0%";
       cntTrack.appendChild(cntFill);
@@ -1258,7 +908,6 @@
       }
 
       card.appendChild(avgLine);
-
       payersHost.appendChild(card);
     });
 
@@ -1267,7 +916,8 @@
     }
   }
 
-  function revealSlide3Results(instant) {
+  function revealSlide3Results(ctx, instant) {
+    var helpers = ctx.helpers;
     var suspenseEl = document.getElementById("s3-suspense");
     var revealEl = document.getElementById("s3-reveal");
     if (!suspenseEl || !revealEl) {
@@ -1283,7 +933,7 @@
     var pctLabels = Array.prototype.slice.call(revealEl.querySelectorAll(".js-payer-hero-pct"));
     var amtLabels = Array.prototype.slice.call(revealEl.querySelectorAll(".js-payer-amount"));
     var cntLabels = Array.prototype.slice.call(revealEl.querySelectorAll(".js-payer-count"));
-    var symbol = meta.currency_symbol || "€";
+    var symbol = ctx.meta.currency_symbol || "€";
 
     if (instant) {
       fills.forEach(function (fill) {
@@ -1305,24 +955,28 @@
       fill.style.width = "0%";
     });
 
-    requestAnimationFrame(function () {
+    ctx.player.trackRaf(
       requestAnimationFrame(function () {
-        fills.forEach(function (fill) {
-          fill.style.width = fill.getAttribute("data-target-width") || "0%";
-        });
-      });
-    });
+        ctx.player.trackRaf(
+          requestAnimationFrame(function () {
+            fills.forEach(function (fill) {
+              fill.style.width = fill.getAttribute("data-target-width") || "0%";
+            });
+          })
+        );
+      })
+    );
 
     pctLabels.forEach(function (el, idx) {
       var targetPct = Number(el.getAttribute("data-target-pct") || 0);
       var finalText = el.getAttribute("data-final-text") || "";
-      animateValue({
+      ctx.player.animateValue({
         from: 0,
         to: targetPct,
         durationMs: 650,
         delayMs: 60 + idx * 140,
         onUpdate: function (val) {
-          el.textContent = formatPct(val);
+          el.textContent = helpers.formatPct(val);
         },
         onDone: function () {
           el.textContent = finalText;
@@ -1333,13 +987,13 @@
     amtLabels.forEach(function (el, idx) {
       var targetTotal = Number(el.getAttribute("data-target-total") || 0);
       var finalText = el.getAttribute("data-final-text") || "";
-      animateValue({
+      ctx.player.animateValue({
         from: 0,
         to: targetTotal,
         durationMs: 650,
         delayMs: 80 + idx * 140,
         onUpdate: function (val) {
-          el.textContent = formatCurrency(val, symbol);
+          el.textContent = helpers.formatCurrency(val, symbol);
         },
         onDone: function () {
           el.textContent = finalText;
@@ -1351,7 +1005,7 @@
       var targetCount = Number(el.getAttribute("data-target-count") || 0);
       var targetPct = Number(el.getAttribute("data-target-pct") || 0);
       var finalText = el.getAttribute("data-final-text") || "";
-      animateValue({
+      ctx.player.animateValue({
         from: 0,
         to: 1,
         durationMs: 650,
@@ -1359,7 +1013,10 @@
         onUpdate: function (ratio) {
           var currentCount = Math.round(targetCount * ratio);
           el.textContent =
-            currentCount + (currentCount === 1 ? " vez" : " veces") + " · " + formatPct(targetPct * ratio);
+            currentCount +
+            (currentCount === 1 ? " vez" : " veces") +
+            " · " +
+            helpers.formatPct(targetPct * ratio);
         },
         onDone: function () {
           el.textContent = finalText;
@@ -1368,8 +1025,11 @@
     });
   }
 
-  function startSlide3SuspenseGsap() {
-    var slideEl = slides[2];
+  function startSlide3SuspenseGsap(ctx) {
+    var slideEl = ctx.slides[2];
+    var gsapLib = ctx.gsap;
+    var DrawSVG = ctx.plugins.DrawSVGPlugin;
+    var helpers = ctx.helpers;
     var suspenseEl = document.getElementById("s3-suspense");
     var revealEl = document.getElementById("s3-reveal");
     if (!slideEl || !suspenseEl || !revealEl || !gsapLib) {
@@ -1384,7 +1044,7 @@
     var printerDots = suspenseEl.querySelectorAll(".printer-dots span");
     var payerCards = Array.prototype.slice.call(revealEl.querySelectorAll(".payer-card"));
     var taglineEl = document.getElementById("s3-tagline");
-    var symbol = meta.currency_symbol || "€";
+    var symbol = ctx.meta.currency_symbol || "€";
 
     gsapLib.set(
       [inkPath, crosshairs, kickerEl, headingEl, suspenseCard, taglineEl],
@@ -1396,8 +1056,8 @@
       clearProps: "all"
     });
 
-    if (isReducedMotion()) {
-      revealSlide3Results(true);
+    if (helpers.isReducedMotion()) {
+      revealSlide3Results(ctx, true);
       return;
     }
 
@@ -1406,7 +1066,6 @@
     revealEl.classList.remove("is-visible");
     revealEl.setAttribute("aria-hidden", "true");
 
-    // Pre-zero reveal numbers & meters so the first reveal frame starts cleanly at 0.
     payerCards.forEach(function (card) {
       var amtFill = card.querySelector(".meter-fill-amount");
       var cntFill = card.querySelector(".meter-fill-count");
@@ -1420,10 +1079,10 @@
         cntFill.style.width = "0%";
       }
       if (pctEl) {
-        pctEl.textContent = formatPct(0);
+        pctEl.textContent = helpers.formatPct(0);
       }
       if (amtEl) {
-        amtEl.textContent = formatCurrency(0, symbol);
+        amtEl.textContent = helpers.formatCurrency(0, symbol);
       }
       if (cntEl) {
         cntEl.textContent = "0 veces · 0%";
@@ -1463,14 +1122,14 @@
           clipPath: "inset(0 100% 0 0)",
           opacity: 0,
           duration: 0.4,
-          ease: EASE_EDITORIAL
+          ease: ctx.eases.editorial
         },
         0.04
       );
     }
 
     if (headingEl) {
-      var headingSplit = registerSplit(headingEl, {
+      var headingSplit = ctx.player.registerSplit(headingEl, {
         type: "words",
         mask: "words",
         aria: "auto"
@@ -1483,12 +1142,12 @@
             opacity: 0,
             duration: 0.5,
             stagger: 0.055,
-            ease: EASE_EDITORIAL
+            ease: ctx.eases.editorial
           },
           0.1
         );
       } else {
-        tl.from(headingEl, { y: 16, opacity: 0, duration: 0.45, ease: EASE_EDITORIAL }, 0.1);
+        tl.from(headingEl, { y: 16, opacity: 0, duration: 0.45, ease: ctx.eases.editorial }, 0.1);
       }
     }
 
@@ -1497,7 +1156,7 @@
       tl.fromTo(
         suspenseCard,
         { opacity: 0, y: 24, scale: 0.91, rotation: -1.6 },
-        { opacity: 1, y: 0, scale: 1, rotation: 0, duration: 0.48, ease: EASE_CARD_POP },
+        { opacity: 1, y: 0, scale: 1, rotation: 0, duration: 0.48, ease: ctx.eases.cardPop },
         0.24
       );
     }
@@ -1573,7 +1232,7 @@
           rotation: 0,
           opacity: 1,
           duration: 0.48,
-          ease: EASE_CARD_POP
+          ease: ctx.eases.cardPop
         },
         cardPos
       );
@@ -1583,7 +1242,7 @@
         tl.fromTo(
           amtFill,
           { width: "0%" },
-          { width: targetAmtW, duration: 0.78, ease: EASE_EDITORIAL },
+          { width: targetAmtW, duration: 0.78, ease: ctx.eases.editorial },
           "reveal+=" + (cardOffset + 0.12).toFixed(2)
         );
       }
@@ -1593,23 +1252,23 @@
         tl.fromTo(
           cntFill,
           { width: "0%" },
-          { width: targetCntW, duration: 0.72, ease: EASE_EDITORIAL },
+          { width: targetCntW, duration: 0.72, ease: ctx.eases.editorial },
           "reveal+=" + (cardOffset + 0.2).toFixed(2)
         );
       }
 
       if (pctEl) {
         var targetPct = Number(pctEl.getAttribute("data-target-pct") || 0);
-        var finalPctText = pctEl.getAttribute("data-final-text") || formatPct(targetPct);
+        var finalPctText = pctEl.getAttribute("data-final-text") || helpers.formatPct(targetPct);
         var pctProxy = { val: 0 };
         tl.to(
           pctProxy,
           {
             val: targetPct,
             duration: 0.74,
-            ease: EASE_EDITORIAL,
+            ease: ctx.eases.editorial,
             onUpdate: function () {
-              pctEl.textContent = formatPct(pctProxy.val);
+              pctEl.textContent = helpers.formatPct(pctProxy.val);
             },
             onComplete: function () {
               pctEl.textContent = finalPctText;
@@ -1635,16 +1294,17 @@
 
       if (amtEl) {
         var targetTotal = Number(amtEl.getAttribute("data-target-total") || 0);
-        var finalAmtText = amtEl.getAttribute("data-final-text") || formatCurrency(targetTotal, symbol);
+        var finalAmtText =
+          amtEl.getAttribute("data-final-text") || helpers.formatCurrency(targetTotal, symbol);
         var amtProxy = { val: 0 };
         tl.to(
           amtProxy,
           {
             val: targetTotal,
             duration: 0.74,
-            ease: EASE_EDITORIAL,
+            ease: ctx.eases.editorial,
             onUpdate: function () {
-              amtEl.textContent = formatCurrency(amtProxy.val, symbol);
+              amtEl.textContent = helpers.formatCurrency(amtProxy.val, symbol);
             },
             onComplete: function () {
               amtEl.textContent = finalAmtText;
@@ -1664,14 +1324,14 @@
           {
             ratio: 1,
             duration: 0.7,
-            ease: EASE_EDITORIAL,
+            ease: ctx.eases.editorial,
             onUpdate: function () {
               var currentCount = Math.round(targetCount * cntProxy.ratio);
               cntEl.textContent =
                 currentCount +
                 (currentCount === 1 ? " vez" : " veces") +
                 " · " +
-                formatPct(targetCountPct * cntProxy.ratio);
+                helpers.formatPct(targetCountPct * cntProxy.ratio);
             },
             onComplete: function () {
               cntEl.textContent = finalCntText;
@@ -1691,7 +1351,7 @@
             opacity: 1,
             duration: 0.42,
             stagger: 0.08,
-            ease: EASE_STAMP
+            ease: ctx.eases.stamp
           },
           "reveal+=" + (cardOffset + 0.56).toFixed(2)
         );
@@ -1703,29 +1363,28 @@
       tl.fromTo(
         taglineEl,
         { y: 12, opacity: 0, clipPath: "inset(0 0 100% 0)" },
-        { y: 0, opacity: 1, clipPath: "inset(0 0 0% 0)", duration: 0.46, ease: EASE_EDITORIAL },
+        { y: 0, opacity: 1, clipPath: "inset(0 0 0% 0)", duration: 0.46, ease: ctx.eases.editorial },
         "reveal+=" + taglineOffset.toFixed(2)
       );
     }
 
-    state.activeTimeline = tl;
-    syncSlideTimelinePause();
+    ctx.player.setActiveTimeline(tl);
   }
 
-  function startSlide3Suspense() {
+  function startSlide3Suspense(ctx) {
     var suspenseEl = document.getElementById("s3-suspense");
     var revealEl = document.getElementById("s3-reveal");
     if (!suspenseEl || !revealEl) {
       return;
     }
 
-    if (gsapLib) {
-      startSlide3SuspenseGsap();
+    if (ctx.gsap) {
+      startSlide3SuspenseGsap(ctx);
       return;
     }
 
-    if (isReducedMotion()) {
-      revealSlide3Results(true);
+    if (ctx.helpers.isReducedMotion()) {
+      revealSlide3Results(ctx, true);
       return;
     }
 
@@ -1734,8 +1393,8 @@
     revealEl.classList.remove("is-visible");
     revealEl.setAttribute("aria-hidden", "true");
 
-    scheduleTimeout(function () {
-      revealSlide3Results(false);
+    ctx.player.scheduleTimeout(function () {
+      revealSlide3Results(ctx, false);
     }, RIVALRY_SUSPENSE_MS);
   }
 
@@ -1743,14 +1402,14 @@
      Slide 4 (DARK): The Biggest Splurge (Hero Card + Runner-Ups #2 & #3)
      ------------------------------------------------------------------------ */
 
-  function renderSlide4Epic() {
+  function renderSlide4Epic(ctx) {
     var suspenseCopyEl = document.getElementById("s4-suspense-copy");
     var heroHost = document.getElementById("s4-hero-card");
     var runnersHost = document.getElementById("s4-runners");
-    var top3 = epicExpenses.slice(0, 3);
+    var top3 = ctx.epicExpenses.slice(0, 3);
 
     if (suspenseCopyEl) {
-      suspenseCopyEl.textContent = meta.is_all_time
+      suspenseCopyEl.textContent = ctx.meta.is_all_time
         ? "¿Dónde voló la cartera en todo este tiempo?"
         : "¿Dónde voló la cartera este año?";
     }
@@ -1799,7 +1458,7 @@
       runners.forEach(function (item, idx) {
         var li = document.createElement("li");
         li.className = "epic-runner-row";
-        li.style.setProperty("--pod-delay", (240 + idx * 120) + "ms");
+        li.style.setProperty("--pod-delay", 240 + idx * 120 + "ms");
 
         var left = document.createElement("div");
         left.className = "runner-left";
@@ -1835,7 +1494,8 @@
     }
   }
 
-  function revealSlide4Epic(instant) {
+  function revealSlide4Epic(ctx, instant) {
+    var helpers = ctx.helpers;
     var suspenseEl = document.getElementById("s4-suspense");
     var revealEl = document.getElementById("s4-reveal");
     if (!suspenseEl || !revealEl) {
@@ -1854,30 +1514,32 @@
 
     var targetAmt = Number(winnerAmountEl.getAttribute("data-target-amount") || 0);
     var finalText = winnerAmountEl.getAttribute("data-final-text") || winnerAmountEl.textContent;
-    var symbol = meta.currency_symbol || "€";
+    var symbol = ctx.meta.currency_symbol || "€";
 
     if (instant || !isFinite(targetAmt) || targetAmt <= 0) {
       winnerAmountEl.textContent = finalText;
       return;
     }
 
-    animateValue({
+    ctx.player.animateValue({
       from: 0,
       to: targetAmt,
       durationMs: 680,
       delayMs: 120,
       onUpdate: function (val) {
-        winnerAmountEl.textContent = formatCurrency(val, symbol);
+        winnerAmountEl.textContent = helpers.formatCurrency(val, symbol);
       },
       onDone: function () {
         winnerAmountEl.textContent = finalText;
-        triggerBump(winnerAmountEl);
+        ctx.player.triggerBump(winnerAmountEl);
       }
     });
   }
 
-  function startSlide4SuspenseGsap() {
-    var slideEl = slides[3];
+  function startSlide4SuspenseGsap(ctx) {
+    var slideEl = ctx.slides[3];
+    var gsapLib = ctx.gsap;
+    var helpers = ctx.helpers;
     var suspenseEl = document.getElementById("s4-suspense");
     var revealEl = document.getElementById("s4-reveal");
     if (!slideEl || !suspenseEl || !revealEl || !gsapLib) {
@@ -1895,17 +1557,18 @@
     var heroDesc = revealEl.querySelector(".epic-hero-desc");
     var heroMeta = revealEl.querySelector(".epic-hero-meta");
     var runners = revealEl.querySelectorAll(".epic-runner-row");
-    var symbol = meta.currency_symbol || "€";
+    var symbol = ctx.meta.currency_symbol || "€";
 
-    gsapLib.set([kickerEl, headingEl, suspenseCard, heroCard, rankBadge, winnerAmountEl, heroDesc, heroMeta], {
-      clearProps: "all"
-    });
+    gsapLib.set(
+      [kickerEl, headingEl, suspenseCard, heroCard, rankBadge, winnerAmountEl, heroDesc, heroMeta],
+      { clearProps: "all" }
+    );
     gsapLib.set(stripes, { clearProps: "all" });
     gsapLib.set(printerDots, { clearProps: "all" });
     gsapLib.set(runners, { clearProps: "all" });
 
-    if (isReducedMotion()) {
-      revealSlide4Epic(true);
+    if (helpers.isReducedMotion()) {
+      revealSlide4Epic(ctx, true);
       return;
     }
 
@@ -1915,7 +1578,7 @@
     revealEl.setAttribute("aria-hidden", "true");
 
     if (winnerAmountEl) {
-      winnerAmountEl.textContent = formatCurrency(0, symbol);
+      winnerAmountEl.textContent = helpers.formatCurrency(0, symbol);
     }
 
     var tl = gsapLib.timeline();
@@ -1929,7 +1592,7 @@
           transformOrigin: "50% 0%",
           duration: 0.65,
           stagger: 0.04,
-          ease: EASE_EDITORIAL
+          ease: ctx.eases.editorial
         },
         0
       );
@@ -1938,13 +1601,13 @@
     if (kickerEl) {
       tl.from(
         kickerEl,
-        { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.4, ease: EASE_EDITORIAL },
+        { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.4, ease: ctx.eases.editorial },
         0.04
       );
     }
 
     if (headingEl) {
-      var headingSplit = registerSplit(headingEl, {
+      var headingSplit = ctx.player.registerSplit(headingEl, {
         type: "words",
         mask: "words",
         aria: "auto"
@@ -1952,11 +1615,11 @@
       if (headingSplit && headingSplit.words.length) {
         tl.from(
           headingSplit.words,
-          { yPercent: 118, opacity: 0, duration: 0.5, stagger: 0.055, ease: EASE_EDITORIAL },
+          { yPercent: 118, opacity: 0, duration: 0.5, stagger: 0.055, ease: ctx.eases.editorial },
           0.1
         );
       } else {
-        tl.from(headingEl, { y: 16, opacity: 0, duration: 0.45, ease: EASE_EDITORIAL }, 0.1);
+        tl.from(headingEl, { y: 16, opacity: 0, duration: 0.45, ease: ctx.eases.editorial }, 0.1);
       }
     }
 
@@ -1965,7 +1628,7 @@
       tl.fromTo(
         suspenseCard,
         { opacity: 0, y: 24, scale: 0.91, rotation: 1.6 },
-        { opacity: 1, y: 0, scale: 1, rotation: 0, duration: 0.48, ease: EASE_CARD_POP },
+        { opacity: 1, y: 0, scale: 1, rotation: 0, duration: 0.48, ease: ctx.eases.cardPop },
         0.24
       );
     }
@@ -2020,7 +1683,7 @@
       tl.fromTo(
         heroCard,
         { y: 30, scale: 0.9, rotation: -1.8, opacity: 0 },
-        { y: 0, scale: 1, rotation: 0, opacity: 1, duration: 0.54, ease: EASE_STAMP },
+        { y: 0, scale: 1, rotation: 0, opacity: 1, duration: 0.54, ease: ctx.eases.stamp },
         "reveal+=0.02"
       );
     }
@@ -2029,14 +1692,15 @@
       tl.fromTo(
         rankBadge,
         { scale: 1.8, rotation: -10, opacity: 0 },
-        { scale: 1, rotation: 0, opacity: 1, duration: 0.4, ease: EASE_STAMP },
+        { scale: 1, rotation: 0, opacity: 1, duration: 0.4, ease: ctx.eases.stamp },
         "reveal+=0.2"
       );
     }
 
     if (winnerAmountEl) {
       var targetAmt = Number(winnerAmountEl.getAttribute("data-target-amount") || 0);
-      var finalAmtText = winnerAmountEl.getAttribute("data-final-text") || formatCurrency(targetAmt, symbol);
+      var finalAmtText =
+        winnerAmountEl.getAttribute("data-final-text") || helpers.formatCurrency(targetAmt, symbol);
       if (isFinite(targetAmt) && targetAmt > 0) {
         var amtProxy = { val: 0 };
         tl.to(
@@ -2044,9 +1708,9 @@
           {
             val: targetAmt,
             duration: 0.78,
-            ease: EASE_EDITORIAL,
+            ease: ctx.eases.editorial,
             onUpdate: function () {
-              winnerAmountEl.textContent = formatCurrency(amtProxy.val, symbol);
+              winnerAmountEl.textContent = helpers.formatCurrency(amtProxy.val, symbol);
             },
             onComplete: function () {
               winnerAmountEl.textContent = finalAmtText;
@@ -2076,7 +1740,7 @@
       tl.fromTo(
         heroDesc,
         { y: 12, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.4, ease: EASE_EDITORIAL },
+        { y: 0, opacity: 1, duration: 0.4, ease: ctx.eases.editorial },
         "reveal+=0.28"
       );
     }
@@ -2085,7 +1749,7 @@
       tl.fromTo(
         heroMeta,
         { y: 8, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.36, ease: EASE_EDITORIAL },
+        { y: 0, opacity: 1, duration: 0.36, ease: ctx.eases.editorial },
         "reveal+=0.38"
       );
     }
@@ -2094,29 +1758,28 @@
       tl.fromTo(
         runners,
         { x: -18, opacity: 0 },
-        { x: 0, opacity: 1, duration: 0.42, stagger: 0.11, ease: EASE_EDITORIAL },
+        { x: 0, opacity: 1, duration: 0.42, stagger: 0.11, ease: ctx.eases.editorial },
         "reveal+=0.46"
       );
     }
 
-    state.activeTimeline = tl;
-    syncSlideTimelinePause();
+    ctx.player.setActiveTimeline(tl);
   }
 
-  function startSlide4Suspense() {
+  function startSlide4Suspense(ctx) {
     var suspenseEl = document.getElementById("s4-suspense");
     var revealEl = document.getElementById("s4-reveal");
     if (!suspenseEl || !revealEl) {
       return;
     }
 
-    if (gsapLib) {
-      startSlide4SuspenseGsap();
+    if (ctx.gsap) {
+      startSlide4SuspenseGsap(ctx);
       return;
     }
 
-    if (isReducedMotion()) {
-      revealSlide4Epic(true);
+    if (ctx.helpers.isReducedMotion()) {
+      revealSlide4Epic(ctx, true);
       return;
     }
 
@@ -2125,8 +1788,8 @@
     revealEl.classList.remove("is-visible");
     revealEl.setAttribute("aria-hidden", "true");
 
-    scheduleTimeout(function () {
-      revealSlide4Epic(false);
+    ctx.player.scheduleTimeout(function () {
+      revealSlide4Epic(ctx, false);
     }, EPIC_SUSPENSE_MS);
   }
 
@@ -2134,7 +1797,9 @@
      Slide 5 (LIGHT): The Most Ridiculous Expense (Dedicated Micro-Stat Slide)
      ------------------------------------------------------------------------ */
 
-  function renderSlide5Micro() {
+  function renderSlide5Micro(ctx) {
+    var smallestExpense = ctx.smallestExpense;
+    var helpers = ctx.helpers;
     var amountEl = document.getElementById("s5-micro-amount");
     var descEl = document.getElementById("s5-micro-desc");
     var metaEl = document.getElementById("s5-micro-meta");
@@ -2153,7 +1818,8 @@
     }
 
     if (amountEl) {
-      amountEl.textContent = smallestExpense.amount_formatted || formatCurrency(smallestExpense.amount || 0);
+      amountEl.textContent =
+        smallestExpense.amount_formatted || helpers.formatCurrency(smallestExpense.amount || 0);
     }
     if (descEl) {
       descEl.textContent = "«" + (smallestExpense.description || "Gasto mínimo") + "»";
@@ -2170,8 +1836,10 @@
     }
   }
 
-  function animateSlide5MicroGsap() {
-    var slideEl = slides[4];
+  function animateSlide5MicroGsap(ctx) {
+    var slideEl = ctx.slides[4];
+    var gsapLib = ctx.gsap;
+    var DrawSVG = ctx.plugins.DrawSVGPlugin;
     if (!slideEl || !gsapLib) {
       return;
     }
@@ -2190,7 +1858,7 @@
     });
     gsapLib.set(dots, { clearProps: "all" });
 
-    if (isReducedMotion()) {
+    if (ctx.helpers.isReducedMotion()) {
       return;
     }
 
@@ -2214,13 +1882,13 @@
     if (kickerEl) {
       tl.from(
         kickerEl,
-        { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.4, ease: EASE_EDITORIAL },
+        { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.4, ease: ctx.eases.editorial },
         0.04
       );
     }
 
     if (headingEl) {
-      var headingSplit = registerSplit(headingEl, {
+      var headingSplit = ctx.player.registerSplit(headingEl, {
         type: "words",
         mask: "words",
         aria: "auto"
@@ -2228,11 +1896,11 @@
       if (headingSplit && headingSplit.words.length) {
         tl.from(
           headingSplit.words,
-          { yPercent: 118, opacity: 0, duration: 0.5, stagger: 0.055, ease: EASE_EDITORIAL },
+          { yPercent: 118, opacity: 0, duration: 0.5, stagger: 0.055, ease: ctx.eases.editorial },
           0.1
         );
       } else {
-        tl.from(headingEl, { y: 16, opacity: 0, duration: 0.45, ease: EASE_EDITORIAL }, 0.1);
+        tl.from(headingEl, { y: 16, opacity: 0, duration: 0.45, ease: ctx.eases.editorial }, 0.1);
       }
     }
 
@@ -2240,7 +1908,7 @@
     if (amountEl) {
       tl.from(
         amountEl,
-        { scale: 0.72, y: 16, rotation: -3.5, opacity: 0, duration: 0.54, ease: EASE_STAMP },
+        { scale: 0.72, y: 16, rotation: -3.5, opacity: 0, duration: 0.54, ease: ctx.eases.stamp },
         0.24
       );
     }
@@ -2260,13 +1928,13 @@
       tl.fromTo(
         descEl,
         { scale: 1.24, y: 16, rotation: 3.2, opacity: 0 },
-        { scale: 1, y: 0, rotation: -1.3, opacity: 1, duration: 0.48, ease: EASE_STAMP },
+        { scale: 1, y: 0, rotation: -1.3, opacity: 1, duration: 0.48, ease: ctx.eases.stamp },
         0.58
       );
     }
 
     if (punchlineEl) {
-      var punchSplit = registerSplit(punchlineEl, {
+      var punchSplit = ctx.player.registerSplit(punchlineEl, {
         type: "lines",
         mask: "lines",
         aria: "auto"
@@ -2274,27 +1942,27 @@
       if (punchSplit && punchSplit.lines.length) {
         tl.from(
           punchSplit.lines,
-          { yPercent: 115, opacity: 0, duration: 0.46, ease: EASE_EDITORIAL },
+          { yPercent: 115, opacity: 0, duration: 0.46, ease: ctx.eases.editorial },
           0.78
         );
       } else {
-        tl.from(punchlineEl, { y: 12, opacity: 0, duration: 0.42, ease: EASE_EDITORIAL }, 0.78);
+        tl.from(punchlineEl, { y: 12, opacity: 0, duration: 0.42, ease: ctx.eases.editorial }, 0.78);
       }
     }
 
     if (metaEl) {
-      tl.from(metaEl, { y: 10, opacity: 0, duration: 0.4, ease: EASE_EDITORIAL }, 0.92);
+      tl.from(metaEl, { y: 10, opacity: 0, duration: 0.4, ease: ctx.eases.editorial }, 0.92);
     }
 
-    state.activeTimeline = tl;
-    syncSlideTimelinePause();
+    ctx.player.setActiveTimeline(tl);
   }
 
   /* ------------------------------------------------------------------------
      Slide 6 (DARK): Top 5 Categories Zine Cutout Labels
      ------------------------------------------------------------------------ */
 
-  function renderSlide6Categories(baseDelayMs) {
+  function renderSlide6Categories(ctx, baseDelayMs) {
+    var categories = ctx.categories;
     var listEl = document.getElementById("s6-list");
     var footEl = document.getElementById("s6-footnote");
     if (!listEl) {
@@ -2360,8 +2028,9 @@
     }
   }
 
-  function animateSlide6ClassicsGsap() {
-    var slideEl = slides[5];
+  function animateSlide6ClassicsGsap(ctx) {
+    var slideEl = ctx.slides[5];
+    var gsapLib = ctx.gsap;
     if (!slideEl || !gsapLib) {
       return;
     }
@@ -2377,7 +2046,7 @@
     gsapLib.set(dots, { clearProps: "all" });
     gsapLib.set(rows, { clearProps: "all" });
 
-    if (isReducedMotion()) {
+    if (ctx.helpers.isReducedMotion()) {
       return;
     }
 
@@ -2391,7 +2060,7 @@
           transformOrigin: "50% 50%",
           duration: 0.6,
           stagger: { each: 0.05, from: "random" },
-          ease: EASE_EDITORIAL
+          ease: ctx.eases.editorial
         },
         0
       );
@@ -2400,13 +2069,13 @@
     if (kickerEl) {
       tl.from(
         kickerEl,
-        { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.4, ease: EASE_EDITORIAL },
+        { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.4, ease: ctx.eases.editorial },
         0.04
       );
     }
 
     if (headingEl) {
-      var headingSplit = registerSplit(headingEl, {
+      var headingSplit = ctx.player.registerSplit(headingEl, {
         type: "words",
         mask: "words",
         aria: "auto"
@@ -2414,11 +2083,11 @@
       if (headingSplit && headingSplit.words.length) {
         tl.from(
           headingSplit.words,
-          { yPercent: 118, opacity: 0, duration: 0.5, stagger: 0.055, ease: EASE_EDITORIAL },
+          { yPercent: 118, opacity: 0, duration: 0.5, stagger: 0.055, ease: ctx.eases.editorial },
           0.1
         );
       } else {
-        tl.from(headingEl, { y: 16, opacity: 0, duration: 0.45, ease: EASE_EDITORIAL }, 0.1);
+        tl.from(headingEl, { y: 16, opacity: 0, duration: 0.45, ease: ctx.eases.editorial }, 0.1);
       }
     }
 
@@ -2432,7 +2101,7 @@
           opacity: 0,
           duration: 0.46,
           stagger: 0.085,
-          ease: EASE_CARD_POP
+          ease: ctx.eases.cardPop
         },
         0.22
       );
@@ -2450,73 +2119,25 @@
     if (footEl) {
       tl.from(
         footEl,
-        { y: 12, opacity: 0, clipPath: "inset(0 0 100% 0)", duration: 0.44, ease: EASE_EDITORIAL },
+        { y: 12, opacity: 0, clipPath: "inset(0 0 100% 0)", duration: 0.44, ease: ctx.eases.editorial },
         0.62
       );
     }
 
-    state.activeTimeline = tl;
-    syncSlideTimelinePause();
+    ctx.player.setActiveTimeline(tl);
   }
 
   /* ------------------------------------------------------------------------
      Slide 7 (LIGHT): Peak Month, Monthly Editorial Chart, Streak & Weekday
      ------------------------------------------------------------------------ */
 
-  function getMonthKey(m) {
-    if (!m) {
-      return "";
-    }
-    if (m.key) {
-      return String(m.key);
-    }
-    if (m.year != null && isFinite(Number(m.year))) {
-      var mm = String(m.month != null ? m.month : 0);
-      return String(m.year) + "-" + (mm.length < 2 ? "0" + mm : mm);
-    }
-    return String(m.month != null ? m.month : "");
-  }
+  function renderSlide7Rhythm(ctx) {
+    var monthly = ctx.monthly;
+    var habits = ctx.habits;
+    var meta = ctx.meta;
+    var helpers = ctx.helpers;
+    var gsapLib = ctx.gsap;
 
-  function getMonthYear(m) {
-    if (!m) {
-      return null;
-    }
-    if (m.year != null && isFinite(Number(m.year))) {
-      return Number(m.year);
-    }
-    if (m.key) {
-      var match = /^(\d{4})-/.exec(String(m.key));
-      if (match) {
-        return Number(match[1]);
-      }
-    }
-    return null;
-  }
-
-  function formatMonthLabel(m, isMultiYear) {
-    if (!m) {
-      return "";
-    }
-    var base = String(m.label || m.short_label || "");
-    var yr = getMonthYear(m);
-    if (isMultiYear && yr != null && base.indexOf(String(yr)) === -1) {
-      return base ? base + " " + yr : String(yr);
-    }
-    return base;
-  }
-
-  function centerSlide7PeakBar() {
-    var svgHost = document.getElementById("s7-svg-host");
-    if (!svgHost || !svgHost.classList.contains("is-scrollable") || state.s7PeakCenterX == null) {
-      return;
-    }
-    var viewW = svgHost.clientWidth;
-    if (viewW > 0) {
-      svgHost.scrollLeft = Math.max(0, Math.round(state.s7PeakCenterX - viewW / 2));
-    }
-  }
-
-  function renderSlide7Rhythm() {
     var kickerEl = document.getElementById("s7-kicker");
     var headingEl = document.getElementById("s7-heading");
     var tooltipEl = document.getElementById("s7-tooltip");
@@ -2570,7 +2191,7 @@
     }
 
     /* Interactive editorial SVG bar chart (12-month single-year or YYYY-MM multi-year) */
-    state.s7PeakCenterX = null;
+    s7PeakCenterX = null;
     if (svgHost && months.length > 0) {
       svgHost.innerHTML = "";
       var isScrollable = months.length > 14;
@@ -2613,7 +2234,7 @@
         }
       }
 
-      var svg = createSvgElement("svg", {
+      var svg = helpers.createSvgElement("svg", {
         viewBox: "0 0 " + svgW + " " + svgH,
         role: "img",
         "aria-label": svgAriaLabel
@@ -2627,7 +2248,7 @@
       [0.5, 1].forEach(function (ratio) {
         var y = padTop + plotH * (1 - ratio);
         svg.appendChild(
-          createSvgElement("line", {
+          helpers.createSvgElement("line", {
             x1: padLeft,
             y1: y.toFixed(1),
             x2: svgW - padRight,
@@ -2642,7 +2263,7 @@
       /* Crisp baseline */
       var baseY = padTop + plotH;
       svg.appendChild(
-        createSvgElement("line", {
+        helpers.createSvgElement("line", {
           x1: padLeft,
           y1: baseY,
           x2: svgW - padRight,
@@ -2677,7 +2298,7 @@
           var spanWidth = (span.endIdx - span.startIdx + 1) * slotW;
           if (spanIdx > 0) {
             svg.appendChild(
-              createSvgElement("line", {
+              helpers.createSvgElement("line", {
                 x1: spanStartX.toFixed(1),
                 y1: padTop,
                 x2: spanStartX.toFixed(1),
@@ -2699,7 +2320,7 @@
             if (labelX + usedW > svgW - padRight) {
               labelX = Math.max(lastYearLabelRightX + 2, svgW - padRight - usedW);
             }
-            var yrLabel = createSvgElement("text", {
+            var yrLabel = helpers.createSvgElement("text", {
               x: labelX.toFixed(1),
               y: svgH - 5,
               "text-anchor": "start",
@@ -2715,14 +2336,14 @@
         });
       }
 
-      var peakKey = peakMonth ? getMonthKey(peakMonth) : "";
-      var quietKey = quietMonth ? getMonthKey(quietMonth) : "";
+      var peakKey = peakMonth ? helpers.getMonthKey(peakMonth) : "";
+      var quietKey = quietMonth ? helpers.getMonthKey(quietMonth) : "";
       var delayStep = months.length > 12 ? Math.max(8, Math.round(420 / months.length)) : 38;
       var allGroups = [];
 
       months.forEach(function (m, idx) {
         var val = Number(m.total || 0);
-        var mKey = getMonthKey(m);
+        var mKey = helpers.getMonthKey(m);
         var isPeak = Boolean(peakKey) && mKey === peakKey;
         var isQuiet = !isPeak && Boolean(quietKey) && mKey === quietKey;
         var barH = val > 0 ? Math.max(6, (val / maxTotal) * plotH) : 3;
@@ -2732,7 +2353,7 @@
         var monthDisplayLabel = formatMonthLabel(m, isMultiYear);
 
         if (isPeak) {
-          state.s7PeakCenterX = x + barW / 2;
+          s7PeakCenterX = x + barW / 2;
         }
 
         var fillColor = "#141413";
@@ -2747,7 +2368,7 @@
           strokeColor = "#141413";
         }
 
-        var group = createSvgElement("g", {
+        var group = helpers.createSvgElement("g", {
           class: "monthly-bar-hit" + (isPeak ? " is-selected" : ""),
           tabindex: "0",
           role: "button",
@@ -2757,7 +2378,7 @@
 
         /* Full-column touch target */
         group.appendChild(
-          createSvgElement("rect", {
+          helpers.createSvgElement("rect", {
             x: (padLeft + idx * slotW).toFixed(1),
             y: padTop - 4,
             width: slotW.toFixed(1),
@@ -2779,11 +2400,11 @@
           rectAttrs.stroke = strokeColor;
           rectAttrs["stroke-width"] = "1.1";
         }
-        group.appendChild(createSvgElement("rect", rectAttrs));
+        group.appendChild(helpers.createSvgElement("rect", rectAttrs));
 
         if (isPeak) {
           var topLabelX = Math.max(padLeft + 10, Math.min(svgW - padRight - 10, x + barW / 2));
-          var peakTag = createSvgElement("text", {
+          var peakTag = helpers.createSvgElement("text", {
             class: "svg-peak-tag",
             x: topLabelX.toFixed(1),
             y: Math.max(12, y - 5).toFixed(1),
@@ -2798,7 +2419,7 @@
         }
 
         var shortMonthToken = String(m.short_label || "").split(/\s+/)[0] || "";
-        var mLabel = createSvgElement("text", {
+        var mLabel = helpers.createSvgElement("text", {
           x: (x + barW / 2).toFixed(1),
           y: isMultiYear ? baseY + 13 : svgH - 7,
           "text-anchor": "middle",
@@ -2823,12 +2444,12 @@
               " · " +
               m.count +
               (m.count === 1 ? " GASTO" : " GASTOS");
-            if (gsapLib && !isReducedMotion()) {
+            if (gsapLib && !helpers.isReducedMotion()) {
               gsapLib.killTweensOf(tooltipEl);
               gsapLib.fromTo(
                 tooltipEl,
                 { x: -6, opacity: 0.45 },
-                { x: 0, opacity: 1, duration: 0.24, ease: EASE_EDITORIAL, clearProps: "transform" }
+                { x: 0, opacity: 1, duration: 0.24, ease: ctx.eases.editorial, clearProps: "transform" }
               );
             } else {
               tooltipEl.classList.remove("readout-flash");
@@ -2918,7 +2539,7 @@
         }
         var favNum = fav ? fav.weekday : -1;
 
-        var mSvg = createSvgElement("svg", {
+        var mSvg = helpers.createSvgElement("svg", {
           viewBox: "0 0 " + mw + " " + mh,
           role: "img",
           "aria-label": "Gasto por día de la semana"
@@ -2935,7 +2556,7 @@
           var by = mBaseY - bh;
 
           mSvg.appendChild(
-            createSvgElement("rect", {
+            helpers.createSvgElement("rect", {
               class: "svg-bar-anim",
               x: bx.toFixed(1),
               y: by.toFixed(1),
@@ -2947,7 +2568,7 @@
             })
           );
 
-          var dl = createSvgElement("text", {
+          var dl = helpers.createSvgElement("text", {
             x: (bx + wBar / 2).toFixed(1),
             y: mh - 2,
             "text-anchor": "middle",
@@ -2993,8 +2614,10 @@
     }
   }
 
-  function animateSlide7RhythmGsap() {
-    var slideEl = slides[6];
+  function animateSlide7RhythmGsap(ctx) {
+    var slideEl = ctx.slides[6];
+    var gsapLib = ctx.gsap;
+    var DrawSVG = ctx.plugins.DrawSVGPlugin;
     if (!slideEl || !gsapLib) {
       return;
     }
@@ -3021,7 +2644,7 @@
 
     var targetDays = streakEl ? Number(streakEl.getAttribute("data-target-days") || 0) : 0;
 
-    if (isReducedMotion()) {
+    if (ctx.helpers.isReducedMotion()) {
       if (streakEl) {
         streakEl.textContent = targetDays + (targetDays === 1 ? " día" : " días");
       }
@@ -3043,7 +2666,11 @@
           0
         );
       } else {
-        tl.from(cornerRings, { scale: 0.7, opacity: 0, duration: 0.65, stagger: 0.06, ease: EASE_EDITORIAL }, 0);
+        tl.from(
+          cornerRings,
+          { scale: 0.7, opacity: 0, duration: 0.65, stagger: 0.06, ease: ctx.eases.editorial },
+          0
+        );
       }
     }
 
@@ -3059,13 +2686,13 @@
     if (kickerEl) {
       tl.from(
         kickerEl,
-        { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.4, ease: EASE_EDITORIAL },
+        { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.4, ease: ctx.eases.editorial },
         0.04
       );
     }
 
     if (headingEl) {
-      var headingSplit = registerSplit(headingEl, {
+      var headingSplit = ctx.player.registerSplit(headingEl, {
         type: "words",
         mask: "words",
         aria: "auto"
@@ -3073,16 +2700,16 @@
       if (headingSplit && headingSplit.words.length) {
         tl.from(
           headingSplit.words,
-          { yPercent: 118, opacity: 0, duration: 0.5, stagger: 0.055, ease: EASE_EDITORIAL },
+          { yPercent: 118, opacity: 0, duration: 0.5, stagger: 0.055, ease: ctx.eases.editorial },
           0.1
         );
       } else {
-        tl.from(headingEl, { y: 16, opacity: 0, duration: 0.45, ease: EASE_EDITORIAL }, 0.1);
+        tl.from(headingEl, { y: 16, opacity: 0, duration: 0.45, ease: ctx.eases.editorial }, 0.1);
       }
     }
 
     if (chartWrap) {
-      tl.from(chartWrap, { y: 18, opacity: 0, duration: 0.46, ease: EASE_EDITORIAL }, 0.18);
+      tl.from(chartWrap, { y: 18, opacity: 0, duration: 0.46, ease: ctx.eases.editorial }, 0.18);
     }
 
     if (mainBars.length) {
@@ -3094,7 +2721,7 @@
           transformOrigin: "50% 100%",
           duration: 0.56,
           stagger: barStagger,
-          ease: EASE_CARD_POP
+          ease: ctx.eases.cardPop
         },
         0.26
       );
@@ -3103,17 +2730,17 @@
     if (peakTags.length) {
       tl.from(
         peakTags,
-        { y: 8, opacity: 0, scale: 0.7, transformOrigin: "50% 50%", duration: 0.36, ease: EASE_STAMP },
+        { y: 8, opacity: 0, scale: 0.7, transformOrigin: "50% 50%", duration: 0.36, ease: ctx.eases.stamp },
         0.74
       );
     }
 
     if (ledger) {
-      tl.from(ledger, { y: 16, opacity: 0, duration: 0.44, ease: EASE_EDITORIAL }, 0.44);
+      tl.from(ledger, { y: 16, opacity: 0, duration: 0.44, ease: ctx.eases.editorial }, 0.44);
     }
 
     if (cells.length) {
-      tl.from(cells, { y: 10, opacity: 0, duration: 0.38, stagger: 0.1, ease: EASE_EDITORIAL }, 0.5);
+      tl.from(cells, { y: 10, opacity: 0, duration: 0.38, stagger: 0.1, ease: ctx.eases.editorial }, 0.5);
     }
 
     if (streakEl && targetDays > 0) {
@@ -3123,7 +2750,7 @@
         {
           val: targetDays,
           duration: 0.65,
-          ease: EASE_EDITORIAL,
+          ease: ctx.eases.editorial,
           onUpdate: function () {
             var cur = Math.round(streakProxy.val);
             streakEl.textContent = cur + (cur === 1 ? " día" : " días");
@@ -3144,25 +2771,28 @@
           transformOrigin: "50% 100%",
           duration: 0.44,
           stagger: 0.045,
-          ease: EASE_CARD_POP
+          ease: ctx.eases.cardPop
         },
         0.58
       );
     }
 
     if (quietNote) {
-      tl.from(quietNote, { y: 10, opacity: 0, duration: 0.42, ease: EASE_EDITORIAL }, 0.78);
+      tl.from(quietNote, { y: 10, opacity: 0, duration: 0.42, ease: ctx.eases.editorial }, 0.78);
     }
 
-    state.activeTimeline = tl;
-    syncSlideTimelinePause();
+    ctx.player.setActiveTimeline(tl);
   }
 
   /* ------------------------------------------------------------------------
      Slide 8 (DARK): Thermal Shopping Receipt & Retro Stamp
      ------------------------------------------------------------------------ */
 
-  function renderSlide8Summary() {
+  function renderSlide8Summary(ctx) {
+    var meta = ctx.meta;
+    var summary = ctx.summary;
+    var balances = ctx.balances;
+    var helpers = ctx.helpers;
     var periodEl = document.getElementById("s8-period");
     var titleEl = document.getElementById("s8-title");
     var participantsEl = document.getElementById("s8-participants");
@@ -3173,7 +2803,7 @@
     var balanceNoteEl = document.getElementById("s8-balance-note");
     var generatedEl = document.getElementById("s8-generated");
     var footerTagEl = document.getElementById("s8-footer-tag");
-    var copy = getParticipantCopy();
+    var copy = getParticipantCopy(meta);
 
     if (periodEl) {
       periodEl.textContent = meta.period_label || "";
@@ -3182,7 +2812,7 @@
       titleEl.textContent = meta.title || "Tricount Wrapped";
     }
     if (participantsEl) {
-      participantsEl.textContent = joinParticipants(meta.participants);
+      participantsEl.textContent = helpers.joinParticipants(meta.participants);
     }
     if (sealTopEl) {
       sealTopEl.textContent = copy.sealTop;
@@ -3247,8 +2877,10 @@
     }
   }
 
-  function animateSlide8SummaryGsap() {
-    var slideEl = slides[7];
+  function animateSlide8SummaryGsap(ctx) {
+    var slideEl = ctx.slides[7];
+    var gsapLib = ctx.gsap;
+    var footerDownloadWrap = ctx.elements.footerDownloadWrap;
     if (!slideEl || !gsapLib) {
       return;
     }
@@ -3268,7 +2900,7 @@
     gsapLib.set(radarRings, { clearProps: "all" });
     gsapLib.set(rows, { clearProps: "all" });
 
-    if (isReducedMotion()) {
+    if (ctx.helpers.isReducedMotion()) {
       return;
     }
 
@@ -3284,7 +2916,7 @@
           transformOrigin: "50% 50%",
           duration: 0.85,
           stagger: 0.065,
-          ease: EASE_EDITORIAL
+          ease: ctx.eases.editorial
         },
         0
       );
@@ -3295,7 +2927,7 @@
       tl.fromTo(
         receiptEl,
         { y: -44, opacity: 0, clipPath: "inset(0 0 84% 0)" },
-        { y: 0, opacity: 1, clipPath: "inset(0 0 0% 0)", duration: 0.76, ease: EASE_EDITORIAL },
+        { y: 0, opacity: 1, clipPath: "inset(0 0 0% 0)", duration: 0.76, ease: ctx.eases.editorial },
         0.06
       );
     }
@@ -3305,32 +2937,32 @@
       tl.fromTo(
         sealEl,
         { scale: 2.15, rotation: -30, opacity: 0 },
-        { scale: 1, rotation: -6, opacity: 0.92, duration: 0.52, ease: EASE_STAMP },
+        { scale: 1, rotation: -6, opacity: 0.92, duration: 0.52, ease: ctx.eases.stamp },
         0.48
       );
     }
 
     if (archCopyEl) {
-      tl.from(archCopyEl, { x: -12, opacity: 0, duration: 0.42, ease: EASE_EDITORIAL }, 0.56);
+      tl.from(archCopyEl, { x: -12, opacity: 0, duration: 0.42, ease: ctx.eases.editorial }, 0.56);
     }
 
     // Receipt highlight lines print sequentially
     if (rows.length) {
       tl.from(
         rows,
-        { y: 10, opacity: 0, duration: 0.36, stagger: 0.08, ease: EASE_EDITORIAL },
+        { y: 10, opacity: 0, duration: 0.36, stagger: 0.08, ease: ctx.eases.editorial },
         0.64
       );
     }
 
     if (balanceNote && !balanceNote.classList.contains("is-hidden")) {
-      tl.from(balanceNote, { y: 8, opacity: 0, duration: 0.34, ease: EASE_EDITORIAL }, 0.98);
+      tl.from(balanceNote, { y: 8, opacity: 0, duration: 0.34, ease: ctx.eases.editorial }, 0.98);
     }
 
     if (barcode) {
       tl.from(
         barcode,
-        { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.48, ease: EASE_EDITORIAL },
+        { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.48, ease: ctx.eases.editorial },
         1.04
       );
     }
@@ -3344,20 +2976,19 @@
       tl.fromTo(
         footerDownloadWrap,
         { y: 18, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.44, ease: EASE_CARD_POP, clearProps: "transform" },
+        { y: 0, opacity: 1, duration: 0.44, ease: ctx.eases.cardPop, clearProps: "transform" },
         0.86
       );
     }
 
-    state.activeTimeline = tl;
-    syncSlideTimelinePause();
+    ctx.player.setActiveTimeline(tl);
   }
 
   /* ------------------------------------------------------------------------
      Native HTML5 Canvas 2D PNG Poster Export (1080 x 1920 Editorial Receipt)
      ------------------------------------------------------------------------ */
 
-  function wrapCanvasText(ctx, text, maxWidth) {
+  function wrapCanvasText(canvasCtx, text, maxWidth) {
     var words = String(text || "").split(/\s+/).filter(Boolean);
     if (words.length === 0) {
       return [];
@@ -3366,7 +2997,7 @@
     var currentLine = words[0];
     for (var i = 1; i < words.length; i++) {
       var candidate = currentLine + " " + words[i];
-      if (ctx.measureText(candidate).width <= maxWidth) {
+      if (canvasCtx.measureText(candidate).width <= maxWidth) {
         currentLine = candidate;
       } else {
         lines.push(currentLine);
@@ -3377,67 +3008,73 @@
     return lines;
   }
 
-  function drawSerratedReceiptPath(ctx, x, y, w, h, toothW, toothH) {
+  function drawSerratedReceiptPath(canvasCtx, x, y, w, h, toothW, toothH) {
     var teeth = Math.floor(w / toothW);
     var actualToothW = w / teeth;
 
-    ctx.beginPath();
-    ctx.moveTo(x, y + toothH);
+    canvasCtx.beginPath();
+    canvasCtx.moveTo(x, y + toothH);
 
     for (var i = 0; i < teeth; i++) {
       var tx = x + i * actualToothW;
-      ctx.lineTo(tx + actualToothW / 2, y);
-      ctx.lineTo(tx + actualToothW, y + toothH);
+      canvasCtx.lineTo(tx + actualToothW / 2, y);
+      canvasCtx.lineTo(tx + actualToothW, y + toothH);
     }
 
-    ctx.lineTo(x + w, y + h - toothH);
+    canvasCtx.lineTo(x + w, y + h - toothH);
 
     for (var j = teeth - 1; j >= 0; j--) {
       var bx = x + j * actualToothW;
-      ctx.lineTo(bx + actualToothW / 2, y + h);
-      ctx.lineTo(bx, y + h - toothH);
+      canvasCtx.lineTo(bx + actualToothW / 2, y + h);
+      canvasCtx.lineTo(bx, y + h - toothH);
     }
 
-    ctx.closePath();
+    canvasCtx.closePath();
   }
 
-  function exportPosterPng() {
+  function exportPosterPng(ctx) {
+    var meta = ctx.meta;
+    var summary = ctx.summary;
+    var balances = ctx.balances;
+    var helpers = ctx.helpers;
+    var btnDownloadLabel = ctx.elements.btnDownloadLabel;
+
     var width = 1080;
     var height = 1920;
     var canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
-    var ctx = canvas.getContext("2d");
-    if (!ctx) {
+    var canvasCtx = canvas.getContext("2d");
+    if (!canvasCtx) {
       return;
     }
 
-    var copy = getParticipantCopy();
+    var copy = getParticipantCopy(meta);
     var displayFont = '"Arial Black", "Helvetica Neue", "Liberation Sans", Arial, sans-serif';
     var serifFont = 'italic 400 28px Georgia, "Liberation Serif", serif';
     var monoFont = '"Courier 10 Pitch", "Liberation Mono", "Courier New", monospace';
 
     /* Matte offset charcoal backdrop */
-    ctx.fillStyle = "#141413";
-    ctx.fillRect(0, 0, width, height);
+    canvasCtx.fillStyle = "#141413";
+    canvasCtx.fillRect(0, 0, width, height);
 
     /* Thin concentric vinyl/radar rings radiating behind the receipt */
-    ctx.save();
-    ctx.strokeStyle = "rgba(242, 237, 226, 0.11)";
-    ctx.lineWidth = 2;
+    canvasCtx.save();
+    canvasCtx.strokeStyle = "rgba(242, 237, 226, 0.11)";
+    canvasCtx.lineWidth = 2;
     [390, 470, 550, 630, 710].forEach(function (radius) {
-      ctx.beginPath();
-      ctx.arc(width / 2, 920, radius, 0, Math.PI * 2);
-      ctx.stroke();
+      canvasCtx.beginPath();
+      canvasCtx.arc(width / 2, 920, radius, 0, Math.PI * 2);
+      canvasCtx.stroke();
     });
-    ctx.restore();
+    canvasCtx.restore();
 
     /* Editorial top stamp line */
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.font = "700 24px " + monoFont;
-    ctx.fillStyle = "#F2EDE2";
-    ctx.fillText(
+    canvasCtx.textAlign = "center";
+    canvasCtx.textBaseline = "middle";
+    canvasCtx.font = "700 24px " + monoFont;
+    canvasCtx.fillStyle = "#F2EDE2";
+    canvasCtx.fillText(
       "TRICOUNT WRAPPED · " + String(meta.period_label || "").toUpperCase(),
       width / 2,
       138
@@ -3449,63 +3086,63 @@
     var cardW = 848;
     var cardH = 1500;
 
-    ctx.save();
-    ctx.shadowColor = "rgba(0, 0, 0, 0.56)";
-    ctx.shadowBlur = 48;
-    ctx.shadowOffsetY = 24;
-    drawSerratedReceiptPath(ctx, cardX, cardY, cardW, cardH, 24, 18);
-    ctx.fillStyle = "#FAF4E4";
-    ctx.fill();
-    ctx.restore();
+    canvasCtx.save();
+    canvasCtx.shadowColor = "rgba(0, 0, 0, 0.56)";
+    canvasCtx.shadowBlur = 48;
+    canvasCtx.shadowOffsetY = 24;
+    drawSerratedReceiptPath(canvasCtx, cardX, cardY, cardW, cardH, 24, 18);
+    canvasCtx.fillStyle = "#FAF4E4";
+    canvasCtx.fill();
+    canvasCtx.restore();
 
     var innerX = cardX + 66;
     var innerW = cardW - 132;
     var cursorY = cardY + 80;
 
-    ctx.textBaseline = "alphabetic";
-    ctx.font = "700 22px " + monoFont;
-    ctx.fillStyle = "#635D52";
-    ctx.textAlign = "left";
-    ctx.fillText(copy.ticketHeader, innerX, cursorY);
-    ctx.textAlign = "right";
-    ctx.fillText(String(meta.period_label || ""), cardX + cardW - 66, cursorY);
+    canvasCtx.textBaseline = "alphabetic";
+    canvasCtx.font = "700 22px " + monoFont;
+    canvasCtx.fillStyle = "#635D52";
+    canvasCtx.textAlign = "left";
+    canvasCtx.fillText(copy.ticketHeader, innerX, cursorY);
+    canvasCtx.textAlign = "right";
+    canvasCtx.fillText(String(meta.period_label || ""), cardX + cardW - 66, cursorY);
 
     cursorY += 72;
 
     /* Title */
-    ctx.font = "900 50px " + displayFont;
-    ctx.fillStyle = "#1B1A17";
-    ctx.textAlign = "center";
-    var titleLines = wrapCanvasText(ctx, meta.title || "Tricount Wrapped", innerW).slice(0, 2);
+    canvasCtx.font = "900 50px " + displayFont;
+    canvasCtx.fillStyle = "#1B1A17";
+    canvasCtx.textAlign = "center";
+    var titleLines = wrapCanvasText(canvasCtx, meta.title || "Tricount Wrapped", innerW).slice(0, 2);
     titleLines.forEach(function (line) {
-      ctx.fillText(line, width / 2, cursorY);
+      canvasCtx.fillText(line, width / 2, cursorY);
       cursorY += 56;
     });
 
     /* Participants */
-    ctx.font = "700 24px " + monoFont;
-    ctx.fillStyle = "#635D52";
+    canvasCtx.font = "700 24px " + monoFont;
+    canvasCtx.fillStyle = "#635D52";
     var participantLines = wrapCanvasText(
-      ctx,
-      joinParticipants(meta.participants).toUpperCase(),
+      canvasCtx,
+      helpers.joinParticipants(meta.participants).toUpperCase(),
       innerW
     ).slice(0, 2);
     participantLines.forEach(function (line) {
-      ctx.fillText(line, width / 2, cursorY + 8);
+      canvasCtx.fillText(line, width / 2, cursorY + 8);
       cursorY += 34;
     });
     cursorY += 18;
 
     function drawDashedDivider(yPos) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.setLineDash([12, 10]);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = "rgba(27, 26, 23, 0.32)";
-      ctx.moveTo(innerX, yPos);
-      ctx.lineTo(cardX + cardW - 66, yPos);
-      ctx.stroke();
-      ctx.restore();
+      canvasCtx.save();
+      canvasCtx.beginPath();
+      canvasCtx.setLineDash([12, 10]);
+      canvasCtx.lineWidth = 3;
+      canvasCtx.strokeStyle = "rgba(27, 26, 23, 0.32)";
+      canvasCtx.moveTo(innerX, yPos);
+      canvasCtx.lineTo(cardX + cardW - 66, yPos);
+      canvasCtx.stroke();
+      canvasCtx.restore();
     }
 
     drawDashedDivider(cursorY);
@@ -3514,58 +3151,62 @@
     /* Retro circular rubber stamp on left + Archetype copy on right */
     var sealCx = innerX + 94;
     var sealCy = cursorY + 88;
-    ctx.save();
-    ctx.translate(sealCx, sealCy);
-    ctx.rotate(-0.1);
-    ctx.strokeStyle = "#C83517";
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, 82, 0, Math.PI * 2);
-    ctx.stroke();
+    canvasCtx.save();
+    canvasCtx.translate(sealCx, sealCy);
+    canvasCtx.rotate(-0.1);
+    canvasCtx.strokeStyle = "#C83517";
+    canvasCtx.lineWidth = 3.5;
+    canvasCtx.beginPath();
+    canvasCtx.arc(0, 0, 82, 0, Math.PI * 2);
+    canvasCtx.stroke();
 
-    ctx.setLineDash([6, 5]);
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 68, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    canvasCtx.setLineDash([6, 5]);
+    canvasCtx.lineWidth = 2;
+    canvasCtx.beginPath();
+    canvasCtx.arc(0, 0, 68, 0, Math.PI * 2);
+    canvasCtx.stroke();
+    canvasCtx.setLineDash([]);
 
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 46, 0, Math.PI * 2);
-    ctx.stroke();
+    canvasCtx.lineWidth = 2;
+    canvasCtx.beginPath();
+    canvasCtx.arc(0, 0, 46, 0, Math.PI * 2);
+    canvasCtx.stroke();
 
-    ctx.fillStyle = "#C83517";
-    ctx.font = "700 14px " + monoFont;
-    ctx.textAlign = "center";
-    ctx.fillText(copy.sealCanvasTop, 0, -52);
-    ctx.fillText("OFICIAL", 0, 62);
-    ctx.font = "700 34px " + displayFont;
-    ctx.fillText("♥", 0, 12);
-    ctx.restore();
+    canvasCtx.fillStyle = "#C83517";
+    canvasCtx.font = "700 14px " + monoFont;
+    canvasCtx.textAlign = "center";
+    canvasCtx.fillText(copy.sealCanvasTop, 0, -52);
+    canvasCtx.fillText("OFICIAL", 0, 62);
+    canvasCtx.font = "700 34px " + displayFont;
+    canvasCtx.fillText("♥", 0, 12);
+    canvasCtx.restore();
 
     var copyX = innerX + 210;
     var copyW = innerW - 210;
-    ctx.textAlign = "left";
-    ctx.font = "700 20px " + monoFont;
-    ctx.fillStyle = "#C83517";
-    ctx.fillText("VUESTRO ARQUETIPO", copyX, cursorY + 30);
+    canvasCtx.textAlign = "left";
+    canvasCtx.font = "700 20px " + monoFont;
+    canvasCtx.fillStyle = "#C83517";
+    canvasCtx.fillText("VUESTRO ARQUETIPO", copyX, cursorY + 30);
 
-    ctx.font = "900 38px " + displayFont;
-    ctx.fillStyle = "#1B1A17";
-    var archTitleLines = wrapCanvasText(ctx, summary.archetype_title || "Equipo Imparable", copyW).slice(0, 2);
+    canvasCtx.font = "900 38px " + displayFont;
+    canvasCtx.fillStyle = "#1B1A17";
+    var archTitleLines = wrapCanvasText(
+      canvasCtx,
+      summary.archetype_title || "Equipo Imparable",
+      copyW
+    ).slice(0, 2);
     var archY = cursorY + 80;
     archTitleLines.forEach(function (line) {
-      ctx.fillText(line, copyX, archY);
+      canvasCtx.fillText(line, copyX, archY);
       archY += 44;
     });
 
-    ctx.font = serifFont;
-    ctx.fillStyle = "#635D52";
-    var archSubLines = wrapCanvasText(ctx, summary.archetype_subtitle || "", copyW).slice(0, 2);
+    canvasCtx.font = serifFont;
+    canvasCtx.fillStyle = "#635D52";
+    var archSubLines = wrapCanvasText(canvasCtx, summary.archetype_subtitle || "", copyW).slice(0, 2);
     var subY = archY + 6;
     archSubLines.forEach(function (line) {
-      ctx.fillText(line, copyX, subY);
+      canvasCtx.fillText(line, copyX, subY);
       subY += 34;
     });
 
@@ -3579,18 +3220,18 @@
       var lbl = String(item.label || "").toUpperCase();
       var val = String(item.value || "");
 
-      ctx.textAlign = "left";
-      ctx.font = "700 23px " + monoFont;
-      ctx.fillStyle = "#635D52";
-      ctx.fillText(lbl, innerX, cursorY);
+      canvasCtx.textAlign = "left";
+      canvasCtx.font = "700 23px " + monoFont;
+      canvasCtx.fillStyle = "#635D52";
+      canvasCtx.fillText(lbl, innerX, cursorY);
 
-      ctx.textAlign = "right";
-      ctx.font = "700 28px " + monoFont;
-      ctx.fillStyle = "#1B1A17";
-      if (ctx.measureText(val).width > innerW * 0.58) {
-        ctx.font = "700 23px " + monoFont;
+      canvasCtx.textAlign = "right";
+      canvasCtx.font = "700 28px " + monoFont;
+      canvasCtx.fillStyle = "#1B1A17";
+      if (canvasCtx.measureText(val).width > innerW * 0.58) {
+        canvasCtx.font = "700 23px " + monoFont;
       }
-      ctx.fillText(val, cardX + cardW - 66, cursorY);
+      canvasCtx.fillText(val, cardX + cardW - 66, cursorY);
 
       cursorY += 94;
     });
@@ -3602,10 +3243,10 @@
     if (pngTransfers.length > 0) {
       var topTr = pngTransfers[0];
       var extraTxt = pngTransfers.length > 1 ? " (+" + (pngTransfers.length - 1) + " MÁS)" : "";
-      ctx.textAlign = "center";
-      ctx.font = "700 20px " + monoFont;
-      ctx.fillStyle = "#C83517";
-      ctx.fillText(
+      canvasCtx.textAlign = "center";
+      canvasCtx.font = "700 20px " + monoFont;
+      canvasCtx.fillStyle = "#C83517";
+      canvasCtx.fillText(
         "BALANCE: " +
           String(topTr.from_name || "").toUpperCase() +
           " → " +
@@ -3628,35 +3269,41 @@
     var barCursor = barcodeX;
     var barWidths = [6, 3, 9, 4, 2, 7, 3, 5, 8, 3, 4, 6, 2, 9, 4, 5];
     var idx = 0;
-    ctx.fillStyle = "#1B1A17";
+    canvasCtx.fillStyle = "#1B1A17";
     while (barCursor < barcodeX + barcodeW) {
       var bw = barWidths[idx % barWidths.length];
       var gap = barWidths[(idx + 3) % barWidths.length];
       if (barCursor + bw <= barcodeX + barcodeW) {
-        ctx.fillRect(barCursor, barcodeY, bw, 68);
+        canvasCtx.fillRect(barCursor, barcodeY, bw, 68);
       }
       barCursor += bw + gap;
       idx++;
     }
 
     var footY = barcodeY + 106;
-    var versionEl = document.getElementById("s8-version");
-    var versionLabel = versionEl && versionEl.textContent ? versionEl.textContent.trim() : "";
+    var versionLabel = "";
+    if (meta.app_version) {
+      var rawVer = String(meta.app_version).trim();
+      versionLabel = rawVer.charAt(0) === "v" ? rawVer : "v" + rawVer;
+    } else {
+      var versionEl = document.getElementById("s8-version");
+      versionLabel = versionEl && versionEl.textContent ? versionEl.textContent.trim() : "";
+    }
     var generatedLabel = meta.generated_at ? "GEN " + meta.generated_at : "TRICOUNT WRAPPED";
     var leftFooterLabel = versionLabel ? generatedLabel + " · " + versionLabel : generatedLabel;
-    ctx.font = "700 20px " + monoFont;
-    ctx.fillStyle = "#635D52";
-    ctx.textAlign = "left";
-    ctx.fillText(leftFooterLabel, innerX, footY);
-    ctx.textAlign = "right";
-    ctx.fillText(copy.footerTag, cardX + cardW - 66, footY);
+    canvasCtx.font = "700 20px " + monoFont;
+    canvasCtx.fillStyle = "#635D52";
+    canvasCtx.textAlign = "left";
+    canvasCtx.fillText(leftFooterLabel, innerX, footY);
+    canvasCtx.textAlign = "right";
+    canvasCtx.fillText(copy.footerTag, cardX + cardW - 66, footY);
 
-    ctx.textAlign = "center";
-    ctx.font = "700 22px " + monoFont;
-    ctx.fillStyle = "rgba(242, 237, 226, 0.45)";
-    ctx.fillText(copy.canvasWatermark, width / 2, 1814);
+    canvasCtx.textAlign = "center";
+    canvasCtx.font = "700 22px " + monoFont;
+    canvasCtx.fillStyle = "rgba(242, 237, 226, 0.45)";
+    canvasCtx.fillText(copy.canvasWatermark, width / 2, 1814);
 
-    var periodSlug = meta.year ? String(meta.year) : slugifyPeriod(meta.period_label || "all");
+    var periodSlug = meta.year ? String(meta.year) : helpers.slugifyPeriod(meta.period_label || "all");
     var fileName = "tricount_wrapped_" + periodSlug + ".png";
 
     function triggerLink(url, revokeAfter) {
@@ -3694,345 +3341,105 @@
   }
 
   /* ------------------------------------------------------------------------
-     Story Navigation & Progress Engine
+     Theme Registration
      ------------------------------------------------------------------------ */
 
-  function updatePauseUi() {
-    var effectivelyPaused =
-      state.manualPaused || state.holdPaused || state.drawerOpen || state.currentIndex === TOTAL_SLIDES - 1;
-    if (btnPause) {
-      btnPause.setAttribute("aria-pressed", state.manualPaused ? "true" : "false");
-      btnPause.setAttribute("aria-label", state.manualPaused ? "Reanudar reproducción" : "Pausar reproducción");
-    }
-    if (iconPause && iconPlay) {
-      iconPause.classList.toggle("is-hidden", effectivelyPaused);
-      iconPlay.classList.toggle("is-hidden", !effectivelyPaused);
-    }
-    syncSlideTimelinePause();
-  }
-
-  function syncProgressBars() {
-    var durationMs = getSlideDurationMs(state.currentIndex);
-    state.progressFills.forEach(function (fill, idx) {
-      if (idx < state.currentIndex) {
-        fill.style.width = "100%";
-      } else if (idx === state.currentIndex) {
-        if (state.currentIndex === TOTAL_SLIDES - 1) {
-          fill.style.width = "100%";
-        } else {
-          var pct = Math.max(0, Math.min(100, (state.elapsedMs / durationMs) * 100));
-          fill.style.width = pct.toFixed(2) + "%";
+  window.TricountPlayer.registerTheme({
+    id: "2026-op-art",
+    defaultDurationMs: SLIDE_DURATION_MS,
+    slides: [
+      {
+        id: "cover",
+        num: "01",
+        name: "Portada",
+        light: true,
+        durationMs: SLIDE_DURATION_MS,
+        onEnter: animateSlide1CoverGsap
+      },
+      {
+        id: "totals",
+        num: "02",
+        name: "El gran total",
+        light: false,
+        durationMs: SLIDE_DURATION_MS,
+        onEnter: animateSlide2Totals
+      },
+      {
+        id: "rivalry",
+        num: "03",
+        name: "El gran duelo",
+        light: true,
+        durationMs: SUSPENSE_SLIDE_DURATION_MS,
+        onEnter: startSlide3Suspense
+      },
+      {
+        id: "epic",
+        num: "04",
+        name: "El capricho del año",
+        light: false,
+        durationMs: SUSPENSE_SLIDE_DURATION_MS,
+        onEnter: startSlide4Suspense
+      },
+      {
+        id: "micro",
+        num: "05",
+        name: "El micro-gasto",
+        light: true,
+        durationMs: SLIDE_DURATION_MS,
+        onEnter: animateSlide5MicroGsap
+      },
+      {
+        id: "classics",
+        num: "06",
+        name: "Vuestro ADN de gastos",
+        light: false,
+        durationMs: SLIDE_DURATION_MS,
+        onEnter: function (ctx) {
+          renderSlide6Categories(ctx, 200);
+          animateSlide6ClassicsGsap(ctx);
         }
-      } else {
-        fill.style.width = "0%";
+      },
+      {
+        id: "rhythm",
+        num: "07",
+        name: "Ritmo del año",
+        light: true,
+        durationMs: SLIDE_DURATION_MS,
+        onEnter: function (ctx) {
+          ctx.player.trackRaf(requestAnimationFrame(centerSlide7PeakBar));
+          animateSlide7RhythmGsap(ctx);
+        }
+      },
+      {
+        id: "summary",
+        num: "08",
+        name: "El ticket final",
+        light: false,
+        durationMs: SLIDE_DURATION_MS,
+        onEnter: animateSlide8SummaryGsap
       }
-    });
-  }
-
-  function goToSlide(index, direction) {
-    cancelSlideAnimations();
-
-    var prevIndex = state.currentIndex;
-    var clamped = Math.max(0, Math.min(TOTAL_SLIDES - 1, index));
-    var dir = direction || (clamped < prevIndex ? "prev" : "next");
-
-    state.lastDirection = dir;
-    state.currentIndex = clamped;
-    state.elapsedMs = 0;
-
-    if (playerEl) {
-      var isLight = Boolean(SLIDE_META[clamped] && SLIDE_META[clamped].light);
-      playerEl.setAttribute("data-active-slide", String(clamped));
-      playerEl.classList.toggle("is-light-slide", isLight);
-      playerEl.classList.toggle("is-dark-slide", !isLight);
-    }
-
-    slides.forEach(function (slideEl, idx) {
-      slideEl.classList.remove("is-active");
-      if (idx === clamped) {
-        slideEl.setAttribute("data-dir", dir);
-        slideEl.setAttribute("aria-hidden", "false");
-        slideEl.scrollTop = 0;
-        void slideEl.offsetWidth;
-        slideEl.classList.add("is-active");
-      } else {
-        slideEl.removeAttribute("data-dir");
-        slideEl.setAttribute("aria-hidden", "true");
+    ],
+    getChapterName: function (index, defaultName, ctx) {
+      if (ctx && ctx.meta && ctx.meta.is_all_time) {
+        if (index === 3) {
+          return "El gran capricho";
+        }
+        if (index === 6) {
+          return "Ritmo mes a mes";
+        }
       }
-    });
-
-    var isLast = clamped === TOTAL_SLIDES - 1;
-    if (storyFooterEl) {
-      storyFooterEl.classList.toggle("is-hidden", !isLast);
-    }
-    if (footerDownloadWrap) {
-      footerDownloadWrap.classList.toggle("is-hidden", !isLast);
-    }
-
-    if (clamped === 0) {
-      animateSlide1CoverGsap();
-    } else if (clamped === 1) {
-      animateSlide2Totals();
-    } else if (clamped === 2) {
-      startSlide3Suspense();
-    } else if (clamped === 3) {
-      startSlide4Suspense();
-    } else if (clamped === 4) {
-      animateSlide5MicroGsap();
-    } else if (clamped === 5) {
-      renderSlide6Categories(200);
-      animateSlide6ClassicsGsap();
-    } else if (clamped === 6) {
-      var centerRafId = requestAnimationFrame(centerSlide7PeakBar);
-      state.activeRafIds.push(centerRafId);
-      animateSlide7RhythmGsap();
-    } else if (clamped === 7) {
-      animateSlide8SummaryGsap();
-    }
-
-    syncProgressBars();
-    updatePauseUi();
-  }
-
-  function nextSlide() {
-    if (state.currentIndex < TOTAL_SLIDES - 1) {
-      goToSlide(state.currentIndex + 1, "next");
-    }
-  }
-
-  function prevSlide() {
-    if (state.currentIndex > 0) {
-      goToSlide(state.currentIndex - 1, "prev");
-    } else {
-      state.elapsedMs = 0;
-      syncProgressBars();
-    }
-  }
-
-  function tick(now) {
-    if (!state.lastFrameTs) {
-      state.lastFrameTs = now;
-    }
-    var delta = Math.min(100, now - state.lastFrameTs);
-    state.lastFrameTs = now;
-
-    var isLastSlide = state.currentIndex === TOTAL_SLIDES - 1;
-    var isPaused =
-      state.manualPaused || state.holdPaused || state.drawerOpen || isLastSlide || document.hidden;
-
-    if (!isPaused) {
-      state.elapsedMs += delta;
-      if (state.elapsedMs >= getSlideDurationMs(state.currentIndex)) {
-        nextSlide();
-      } else {
-        syncProgressBars();
-      }
-    }
-
-    requestAnimationFrame(tick);
-  }
-
-  /* ------------------------------------------------------------------------
-     Event Bindings: Tap 30/70, Hold-to-Pause, Swipe, Keyboard & Controls
-     ------------------------------------------------------------------------ */
-
-  function bindInteractions() {
-    var pointerState = {
-      active: false,
-      pointerId: null,
-      startX: 0,
-      startY: 0,
-      holdTimer: null,
-      holdTriggered: false
-    };
-
-    function clearHoldTimer() {
-      if (pointerState.holdTimer) {
-        clearTimeout(pointerState.holdTimer);
-        pointerState.holdTimer = null;
-      }
-    }
-
-    if (playerEl) {
-      playerEl.addEventListener("pointerdown", function (ev) {
-        if (ev.pointerType === "mouse" && ev.button !== 0) {
-          return;
-        }
-        if (state.drawerOpen) {
-          return;
-        }
-        if (ev.target && ev.target.closest('[data-interactive="true"], button, a')) {
-          return;
-        }
-        pointerState.active = true;
-        pointerState.pointerId = ev.pointerId;
-        pointerState.startX = ev.clientX;
-        pointerState.startY = ev.clientY;
-        pointerState.holdTriggered = false;
-
-        clearHoldTimer();
-        pointerState.holdTimer = setTimeout(function () {
-          if (pointerState.active) {
-            pointerState.holdTriggered = true;
-            state.holdPaused = true;
-            updatePauseUi();
-          }
-        }, 180);
-      });
-
-      playerEl.addEventListener("pointerup", function (ev) {
-        if (!pointerState.active || ev.pointerId !== pointerState.pointerId) {
-          return;
-        }
-        clearHoldTimer();
-        var wasHold = pointerState.holdTriggered;
-        pointerState.active = false;
-        pointerState.pointerId = null;
-
-        if (state.holdPaused) {
-          state.holdPaused = false;
-          updatePauseUi();
-        }
-
-        if (state.drawerOpen) {
-          return;
-        }
-        if (ev.target && ev.target.closest('[data-interactive="true"], button, a')) {
-          return;
-        }
-
-        var dx = ev.clientX - pointerState.startX;
-        var dy = ev.clientY - pointerState.startY;
-
-        if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.15) {
-          if (dx < 0) {
-            nextSlide();
-          } else {
-            prevSlide();
-          }
-          return;
-        }
-
-        if (!wasHold && Math.abs(dx) < 16 && Math.abs(dy) < 16) {
-          var rect = playerEl.getBoundingClientRect();
-          var relX = ev.clientX - rect.left;
-          if (relX < rect.width * 0.3) {
-            prevSlide();
-          } else {
-            nextSlide();
-          }
-        }
-      });
-
-      playerEl.addEventListener("pointercancel", function () {
-        clearHoldTimer();
-        pointerState.active = false;
-        pointerState.pointerId = null;
-        if (state.holdPaused) {
-          state.holdPaused = false;
-          updatePauseUi();
-        }
-      });
-    }
-
-    if (btnPrev) {
-      btnPrev.addEventListener("click", function (ev) {
-        ev.stopPropagation();
-        prevSlide();
-      });
-    }
-
-    if (btnNext) {
-      btnNext.addEventListener("click", function (ev) {
-        ev.stopPropagation();
-        nextSlide();
-      });
-    }
-
-    if (btnPause) {
-      btnPause.addEventListener("click", function (ev) {
-        ev.stopPropagation();
-        state.manualPaused = !state.manualPaused;
-        updatePauseUi();
-      });
-    }
-
-    if (btnChapters) {
-      btnChapters.addEventListener("click", function (ev) {
-        ev.stopPropagation();
-        toggleChapterDrawer();
-      });
-    }
-
-    if (btnCloseChapters) {
-      btnCloseChapters.addEventListener("click", function (ev) {
-        ev.stopPropagation();
-        toggleChapterDrawer(false);
-      });
-    }
-
-    if (btnReplay) {
-      btnReplay.addEventListener("click", function (ev) {
-        ev.stopPropagation();
-        state.manualPaused = false;
-        goToSlide(0, "next");
-      });
-    }
-
-    if (btnDownload) {
-      btnDownload.addEventListener("click", function (ev) {
-        ev.stopPropagation();
-        exportPosterPng();
-      });
-    }
-
-    document.addEventListener("visibilitychange", syncSlideTimelinePause);
-
-    document.addEventListener("keydown", function (ev) {
-      if (ev.key === "Escape" && state.drawerOpen) {
-        ev.preventDefault();
-        toggleChapterDrawer(false);
-        return;
-      }
-      if (state.drawerOpen) {
-        return;
-      }
-      if (ev.key === "ArrowLeft") {
-        ev.preventDefault();
-        prevSlide();
-      } else if (ev.key === "ArrowRight") {
-        ev.preventDefault();
-        nextSlide();
-      } else if (ev.key === " " || ev.code === "Space") {
-        var activeEl = document.activeElement;
-        if (activeEl && activeEl.tagName === "BUTTON") {
-          return;
-        }
-        ev.preventDefault();
-        state.manualPaused = !state.manualPaused;
-        updatePauseUi();
-      }
-    });
-  }
-
-  /* ------------------------------------------------------------------------
-     Bootstrap
-     ------------------------------------------------------------------------ */
-
-  function init() {
-    renderHeader();
-    renderSlide1Cover();
-    renderSlide2Totals();
-    renderSlide3Rivalry();
-    renderSlide4Epic();
-    renderSlide5Micro();
-    renderSlide6Categories(200);
-    renderSlide7Rhythm();
-    renderSlide8Summary();
-    bindInteractions();
-    goToSlide(0, "next");
-    requestAnimationFrame(tick);
-  }
-
-  init();
+      return defaultName;
+    },
+    mount: function (ctx) {
+      renderSlide1Cover(ctx);
+      renderSlide2Totals(ctx);
+      renderSlide3Rivalry(ctx);
+      renderSlide4Epic(ctx);
+      renderSlide5Micro(ctx);
+      renderSlide6Categories(ctx, 200);
+      renderSlide7Rhythm(ctx);
+      renderSlide8Summary(ctx);
+    },
+    onExportPng: exportPosterPng
+  });
 })();

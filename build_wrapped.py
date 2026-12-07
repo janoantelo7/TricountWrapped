@@ -18,28 +18,20 @@ from src.analytics import (
 from src.fetch_tricount import TricountFetchError, fetch_tricount_data
 from src.mock_data import generate_mock_tricount
 from src.models import (
-    SKIP_REASON_INVALID_AMOUNT,
-    SKIP_REASON_INVALID_DATE,
-    SKIP_REASON_MALFORMED_ENTRY,
-    SKIP_REASON_MISSING_AMOUNT,
-    SKIP_REASON_MISSING_DATE,
+    SKIP_REASON_DESCRIPTIONS_ES,
     SkippedEntry,
     TricountData,
     load_tricount_json,
 )
-from src.renderer import render_wrapped_html
+from src.renderer import (
+    DEFAULT_THEME,
+    list_available_themes,
+    render_wrapped_html,
+)
 
 DEFAULT_INPUT_PATH = Path("data/raw_tricount.json")
 DEFAULT_OUTPUT_PATH = Path("output/tricount_wrapped.html")
 _MAX_PARSE_WARNINGS_DISPLAYED = 10
-
-_SKIP_REASON_DESCRIPTIONS_ES: dict[str, str] = {
-    SKIP_REASON_MALFORMED_ENTRY: "entrada malformada o vacía",
-    SKIP_REASON_MISSING_AMOUNT: "falta amount.value",
-    SKIP_REASON_INVALID_AMOUNT: "amount.value inválido",
-    SKIP_REASON_MISSING_DATE: "falta date",
-    SKIP_REASON_INVALID_DATE: "date inválida",
-}
 
 
 def _parse_year(raw_year: str) -> int | Literal["all"]:
@@ -115,6 +107,20 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=DEFAULT_OUTPUT_PATH,
         help=f"Output HTML file path (default: {DEFAULT_OUTPUT_PATH}).",
     )
+    parser.add_argument(
+        "--theme",
+        type=str,
+        default=DEFAULT_THEME,
+        help=(
+            "Theme ID under templates/themes/ to render the Wrapped story "
+            f"(default: {DEFAULT_THEME})."
+        ),
+    )
+    parser.add_argument(
+        "--list-themes",
+        action="store_true",
+        help="List available themes under templates/themes/ and exit without loading Tricount data.",
+    )
     return parser
 
 
@@ -156,7 +162,7 @@ def _print_parse_warnings(
         return
 
     for item in skipped_entries[:_MAX_PARSE_WARNINGS_DISPLAYED]:
-        reason_text = _SKIP_REASON_DESCRIPTIONS_ES.get(item.reason, item.detail)
+        reason_text = SKIP_REASON_DESCRIPTIONS_ES.get(item.reason, item.detail)
         id_suffix = f" (id={item.entry_id})" if item.entry_id else ""
         print(
             f"Aviso: entrada #{item.index + 1}{id_suffix} omitida al parsear ({reason_text}).",
@@ -189,10 +195,39 @@ def _print_exclusions_summary(
         print(f"  - {stat.label}: {stat.count}", file=stream)
 
 
+def _print_available_themes(*, stream: TextIO = sys.stdout) -> None:
+    """Print available theme plugins discovered under templates/themes/."""
+    themes = list_available_themes()
+    if not themes:
+        print(
+            "No se encontraron temas disponibles en templates/themes/.",
+            file=stream,
+        )
+        return
+
+    print("Temas disponibles:", file=stream)
+    for manifest in themes:
+        year_part = f" ({manifest.year})" if manifest.year is not None else ""
+        default_tag = " [por defecto]" if manifest.id == DEFAULT_THEME else ""
+        desc_part = f": {manifest.description}" if manifest.description else ""
+        print(
+            f"  - {manifest.id}{year_part}{default_tag} — {manifest.name}{desc_part}",
+            file=stream,
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the Tricount Wrapped CLI workflow and return a process exit code."""
     parser = build_arg_parser()
     args = parser.parse_args(argv)
+
+    if args.list_themes:
+        try:
+            _print_available_themes()
+        except (ValueError, OSError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        return 0
 
     try:
         parsed_year = _parse_year(args.year)
@@ -212,7 +247,11 @@ def main(argv: list[str] | None = None) -> int:
             year=parsed_year,
             aliases=aliases,
         )
-        written_path = render_wrapped_html(report, args.output)
+        written_path = render_wrapped_html(
+            report,
+            args.output,
+            theme=args.theme,
+        )
     except EmptyPeriodError as exc:
         _print_exclusions_summary(exc.exclusions, stream=sys.stderr)
         print(f"Error: {exc}", file=sys.stderr)
@@ -226,6 +265,7 @@ def main(argv: list[str] | None = None) -> int:
     totals = payload.get("totals", {})
     print(
         f"Wrapped report created: {written_path} | "
+        f"Theme: {args.theme} | "
         f"Title: {meta.get('title', 'Tricount')} | "
         f"Period: {meta.get('period_label', parsed_year)} | "
         f"Expenses: {totals.get('expense_count', 0)} | "

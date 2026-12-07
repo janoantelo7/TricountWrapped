@@ -1,0 +1,15 @@
+{
+  "id": "2026-op-art",
+  "name": "Editorial Op-Art & Retro Receipt",
+  "year": 2026,
+  "description": "Diseño editorial de alto contraste, gráficos op-art y ticket térmico retro.",
+  "template": "slides.html",
+  "css": "theme.css",
+  "js": "theme.js",
+  "vendor_js": [
+    "gsap.min.js",
+    "SplitText.min.js",
+    "DrawSVGPlugin.min.js",
+    "CustomEase.min.js"
+  ]
+}
