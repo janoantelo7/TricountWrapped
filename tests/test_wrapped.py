@@ -1531,6 +1531,12 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             html_text,
         )
         self.assertIn(f'<span id="s8-version">v{__version__}</span>', html_text)
+        # Verify vendored GSAP 3 + plugins are inlined offline and wired for Slides 1 & 3.
+        self.assertIn("SplitText", html_text)
+        self.assertIn("DrawSVGPlugin", html_text)
+        self.assertIn("CustomEase", html_text)
+        self.assertIn("function animateSlide1CoverGsap(", html_text)
+        self.assertIn("function startSlide3SuspenseGsap(", html_text)
 
     def test_mock_group_three_participants_and_cli_rendering(self) -> None:
         """Verify 3-participant mock generation, real balances, and CLI --mock-participants 3."""
@@ -1963,8 +1969,13 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             flags=re.DOTALL | re.IGNORECASE,
         )
 
-        # Allow the standard W3C SVG namespace URI used by document.createElementNS.
-        shell_without_svg_ns = shell.replace("http://www.w3.org/2000/svg", "")
+        # Allow standard W3C namespace URIs and vendored GSAP license/warning doc links.
+        shell_sanitized = (
+            shell.replace("http://www.w3.org/2000/svg", "")
+            .replace("http://www.w3.org/1999/xhtml", "")
+            .replace("https://gsap.com/standard-license", "")
+            .replace("https://gsap.com", "")
+        )
 
         forbidden_patterns = (
             (r'<script[^>]+src=["\'](?:https?:)?//', "external <script src>"),
@@ -1984,7 +1995,7 @@ class TestMockAndRendererAndCli(unittest.TestCase):
         )
         for pattern, description in forbidden_patterns:
             self.assertNotRegex(
-                shell_without_svg_ns,
+                shell_sanitized,
                 re.compile(pattern, re.IGNORECASE),
                 msg=f"Rendered HTML must be 100% offline; found {description}",
             )
