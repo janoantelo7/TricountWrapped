@@ -17,7 +17,7 @@
 - Exclude reimbursements (`BALANCE`), incomes (`INCOME`), and non-active/deleted entries (`status != "ACTIVE"`) from expense analytics.
 - Account for Tricount's negative sign convention on normal expense amounts (`amount.value` is negative for outflows).
 - Keep `src/fetch_tricount.py`'s `User-Agent` aligned with a current Tricount Android release (with HTTP 422 fallback and `--user-agent` / `TRICOUNT_USER_AGENT` override), as bunq rejects outdated client versions with HTTP 422.
-- Keep `output/tricount_wrapped.html` 100% self-contained and offline (inline CSS/JS/JSON, pure SVG charts, native Canvas 2D PNG export — no external CDN scripts or stylesheets).
+- Keep `output/tricount_wrapped.html` 100% self-contained and offline (inline CSS/JS/JSON, vendored offline GSAP UMD bundle in `templates/vendor/`, pure SVG charts, native Canvas 2D PNG export — no external CDN scripts/stylesheets, CSS frameworks like Tailwind, or Node build steps).
 
 ## Privacy & Sensitive Data
 - Never commit, print, or paste private financial data from `data/`, `output/`, or `aliases.json` (all must remain in `.gitignore`).
