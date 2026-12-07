@@ -2228,6 +2228,53 @@ body {
   }
 }
 
+/* ==========================================================================
+   GSAP Choreography Ownership (All 8 Slides)
+   When GSAP is loaded, disable legacy CSS keyframes/transitions on GSAP-owned
+   elements so timelines, SplitText masks, DrawSVG, and pause/resume stay 100%
+   synchronized without competing CSS animations. Legacy CSS animations remain
+   active as a graceful fallback if GSAP is ever absent.
+   ========================================================================== */
+.has-gsap .slide .anim-fade-up,
+.has-gsap .slide .anim-scale-snap,
+.has-gsap .slide .anim-year-stamp,
+.has-gsap .slide .anim-stamp,
+.has-gsap .slide .ink-draw-path,
+.has-gsap .slide .hand-circle-path,
+.has-gsap .slide .cue-arrow,
+.has-gsap .slide .printer-dots span,
+.has-gsap .slide .payer-card,
+.has-gsap .slide .balance-row-card,
+.has-gsap .slide .rivalry-verdict,
+.has-gsap .slide .epic-hero-card,
+.has-gsap .slide .epic-runner-row,
+.has-gsap .slide .zine-row,
+.has-gsap .slide .svg-bar-anim,
+.has-gsap .slide .thermal-receipt,
+.has-gsap .slide .receipt-highlight-row {
+  animation: none !important;
+}
+
+.has-gsap .slide .ink-draw-path,
+.has-gsap .slide .hand-circle-path {
+  stroke-dasharray: none;
+  stroke-dashoffset: 0;
+}
+
+.has-gsap .slide-rivalry .meter-fill {
+  transition: none !important;
+}
+
+.has-gsap .slide-cover .cover-year {
+  padding: 6px 4px 8px 0;
+  margin: -6px 0 -8px -3px;
+}
+
+.has-gsap .slide-cover .cover-title,
+.has-gsap .slide .slide-heading {
+  padding-bottom: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

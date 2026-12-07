@@ -634,6 +634,7 @@
   </main>
 
   <script id="wrapped-data" type="application/json">{{ report_json | safe }}</script>
+  {% if inline_vendor_js %}<script>{{ inline_vendor_js | safe }}</script>{% endif %}
   <script>{{ inline_js | safe }}</script>
 </body>
 </html>

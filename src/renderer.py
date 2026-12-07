@@ -12,6 +12,26 @@ from src import __version__
 
 DEFAULT_TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 DEFAULT_OUTPUT_PATH = Path("output/tricount_wrapped.html")
+VENDOR_JS_FILES = (
+    "gsap.min.js",
+    "SplitText.min.js",
+    "DrawSVGPlugin.min.js",
+    "CustomEase.min.js",
+)
+
+
+def _load_vendor_js(templates_path: Path) -> str:
+    """Read vendored offline JS libraries from ``templates/vendor`` in load order."""
+    vendor_dir = templates_path / "vendor"
+    if not vendor_dir.is_dir():
+        return ""
+
+    chunks: list[str] = []
+    for filename in VENDOR_JS_FILES:
+        file_path = vendor_dir / filename
+        if file_path.is_file():
+            chunks.append(file_path.read_text(encoding="utf-8"))
+    return "\n;\n".join(chunks)
 
 
 def _coerce_report_dict(report: Any) -> dict[str, Any]:
@@ -77,6 +97,7 @@ def render_wrapped_html(
     template = env.get_template("base.html")
 
     inline_css = (templates_path / "styles.css").read_text(encoding="utf-8")
+    inline_vendor_js = _load_vendor_js(templates_path)
     inline_js = (templates_path / "app.js").read_text(encoding="utf-8")
     report_json = _serialize_report_json(report_dict)
     report_title = _build_report_title(report_dict)
@@ -84,6 +105,7 @@ def render_wrapped_html(
     rendered_html = template.render(
         report_title=report_title,
         inline_css=inline_css,
+        inline_vendor_js=inline_vendor_js,
         inline_js=inline_js,
         report_json=report_json,
         app_version=app_version,
