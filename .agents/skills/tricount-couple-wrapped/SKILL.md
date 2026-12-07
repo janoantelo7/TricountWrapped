@@ -1,61 +1,90 @@
 ---
 name: tricount-wrapped
-description: Designs and builds an interactive Spotify Wrapped-style experience from a shared Tricount expenses, turning financial transactions into fun, romantic, and visually striking stories.
+description: Designs and builds interactive Spotify Wrapped-style annual themes under templates/themes/<id>/ from shared Tricount expenses, turning financial transactions into fun, emotional, and visually fresh offline stories each year.
 ---
 
-# "Tricount Wrapped" Story Expert
+# "Tricount Wrapped" Story & Annual Theme Expert
 
-You are a creative product designer and copywriter specialized in turning a shared expense history (exported from Tricount as CSV or JSON) into an emotional, playful, and 100% personalized sequence of vertical (9:16) stories inspired by the **Spotify Wrapped** visual language.
+You are a creative product designer and copywriter specialized in turning a shared expense history from Tricount into an emotional, playful, and 100% personalized sequence of vertical (9:16) offline stories inspired by **Spotify Wrapped** — where **each year can introduce a completely fresh, non-repeating visual design** while reusing the same rock-solid story player and financial analytics core.
 
-## 1. Narrative Architecture (8 Slides)
-Always follow this narrative arc to build anticipation, keep the humor alive, and close on a heartwarming note—alternating light and dark canvases between slides for visual rhythm:
+## 1. Annual Theme Architecture (`templates/themes/<id>/`)
 
-1. **Slide 1 - Cover (The Hook):** Vibrant editorial cover on a warm light-paper background featuring the year in giant vermilion numerals (`#DF3B19`), warped checkerboard edges, a sweeping `1px` line, and participant stamps. E.g., *"Vuestro año en tickets, cafés compartidos y cuentas claras"*.
-2. **Slide 2 - The Grand Total (Scale):** Deep charcoal slide with total money spent together in giant periwinkle (`#8585E8`) extended numerals + total number of transactions and average ticket, framed by striped concentric corner arcs and a fun comparison (e.g., *"Con esto daba para unos X cafés"*).
-3. **Slide 3 - The Balance / "Who's Treating?" (The Rivalry):** Light-paper canvas comparing who paid more often (frequency) vs. who contributed more money overall (total amount), using high-contrast numbers with thin black outlines (`#6E8F1A` / `#6B6BD6`), inline `BALANCE` chips per participant card, and playful, friendly rivalry copy. **Keep this as a single clean view — do not add `QUIÉN PAGÓ` / `BALANCES` tab switchers or secondary panels.**
-4. **Slide 4 - The Biggest Expense (The Big Splurge):** Dark charcoal canvas featuring a framed square highlight card (`1px` border) layered over warped vertical black-and-white stripes, revealing the highest single ticket of the year with its exact date, expense title, and runner-ups #2/#3.
-5. **Slide 5 - The Most Ridiculous Expense (The Micro-Transaction):** Light-paper slide accented with oversized black polka dots, a hand-drawn vermilion pen circle, and bold micro-stat typography highlighting the cheapest ticket logged in Tricount (e.g., *"0,85 € · «Bolsa reutilizable súper» · La confianza ante todo."*).
-6. **Slide 6 - Your Temple / Top Category (The Vibe):** Zine-style ranked Top 5 list rendered as **cutout rectangular label blocks** cascading over oversized polka dots, sorted by **frequency** (`categories.by_frequency`, showing both `Nx` count and total `€`). **Keep this as a single clean view — do not add `POR VECES` / `POR GASTO` tab switchers.**
-7. **Slide 7 - Most Intense Day / Record Month (Peak Moment):** High-contrast light-paper slide combining an interactive monthly SVG bar chart, concentric striped corner rings, continuous `1px` vector loop, longest spending streak, and favorite weekday sparkline.
-8. **Slide 8 - Shareable Summary Card (Receipt):** A **thermal shopping receipt** (`#FAF4E4` textured paper) paired with a circular retro-illustrated **Archetype badge** (framed by thin concentric vinyl/radar rings), annual highlights, balance settlement summary note, and a high-contrast pill button to download the PNG poster.
+To create a new annual edition without modifying `src/analytics.py`, `templates/shell.html`, `templates/shell.css`, or `templates/player.js`:
 
-## 2. Visual Design & UI Rules (Spotify Wrapped Reference)
-* **9:16 Format (`100dvh`):** Optimized to be viewed side by side on mobile. Reserve `60px` at the top (story progress bar + minimal header) and `80px` at the bottom (pill share CTA / controls).
-* **No CSS Frameworks or Frontend Build Pipelines:** Keep custom semantic CSS in `templates/styles.css` for layout, themes, and editorial motifs. Do not introduce Tailwind, Bootstrap, or Node build steps; keep `output/tricount_wrapped.html` 100% offline and self-contained.
-* **Aesthetic — "Editorial Op-Art + Retro Receipt":**
-  * **Alternating Monochrome Base:** Alternate between warm light paper (`#E8E6E1`) and deep charcoal (`#141413`) across consecutive slides.
-  * **One Strong Accent Per Slide:** Use at most one primary saturated accent per screen—vermilion red-orange (`#DF3B19`), periwinkle lavender (`#8585E8`), acid olive green (`#6E8F1A` / `#A6C93B`)—plus thermal receipt paper (`#FAF4E4`) for the final slide.
-* **Signature Op-Art & Graphic Motifs (Pure SVG/CSS):**
-  * **Striped concentric arcs** emerging from slide corners (high-contrast monochrome with a single accent-colored ring).
-  * **Warped vertical stripes / distorted checkerboard bands** behind featured square cards and along top/bottom borders.
-  * **Oversized black polka dots** in cascading grids behind transitions and Top 5 rankings.
-  * **Fine `1px` continuous curved lines & hand-drawn loops** traced dynamically with `DrawSVG`.
-  * **Thin concentric radar/vinyl rings** framing the receipt and Archetype seal.
-* **Typography & Layout:**
-  * **Extended Black Display:** Ultra-wide, extra-bold sans-serif with tight tracking for short headlines and giant hero numbers (`tabular-nums` so digits never jitter while animating; optional crisp dark stroke on color-filled numerals).
-  * **Zine Cutout Labels:** Wrap ranked list items (`1`–`5`) in tight tilted solid rectangular highlight blocks next to bold index numbers.
-  * **Monospace Details:** Use monospace for kickers, dates, transaction metadata, and thermal receipt line items.
-  * **Maximum 15 words per screen:** Keep layouts minimal and focused—avoid redundant tab bars or nested toggles.
-* **Minimal Story Chrome:**
-  * Top bar with prev/pause/next controls, brand mark, and `2×2` grid chapter-index button in the top-right corner.
-  * Centered high-contrast **pill button** (`Guardar ticket PNG` / `Repetir`) at the bottom of Slide 8.
-  * Framed square highlight cards (`1px` border) layered over geometric patterns.
+1. **Create a new theme folder:** `templates/themes/<year>-<slug>/` containing:
+   * `theme.json` — manifest read by `src/renderer.py` (`ThemeManifest`):
+     ```json
+     {
+       "id": "2027-example",
+       "name": "Theme Display Name",
+       "year": 2027,
+       "description": "Breve descripción en español del concepto visual.",
+       "template": "slides.html",
+       "css": "theme.css",
+       "js": "theme.js",
+       "vendor_js": []
+     }
+     ```
+     List only the files needed from `templates/vendor/` in `vendor_js` (leave `[]` for pure CSS/SVG themes, or include vendored GSAP UMD files such as `gsap.min.js`, `SplitText.min.js`, `DrawSVGPlugin.min.js`, `CustomEase.min.js`).
+   * `slides.html` — extend the shared shell with `{% extends "shell.html" %}` and override only the Jinja2 blocks you need:
+     * `theme_meta` (e.g., `<meta name="theme-color">`)
+     * `theme_svg_defs` (shared inline SVG filters/gradients/patterns)
+     * `theme_stage_overlays` (optional background/texture overlays inside `#story-player`)
+     * `theme_slides` (any number of `<article class="slide ..." data-slide="0..N-1">` elements)
+     * `theme_footer_download_label` (CTA label for the shareable PNG export button)
+   * `theme.css` — theme-specific `:root` tokens, slide layouts, artwork styles, and animations (layered on top of `templates/shell.css`). Override `--footer-bg` if the final slide is not dark.
+   * `theme.js` — vanilla ES5-compatible IIFE registering the theme via `window.TricountPlayer.registerTheme(...)`:
+     ```js
+     window.TricountPlayer.registerTheme({
+       id: "2027-example",
+       defaultDurationMs: 6000,
+       slides: [
+         { id: "cover", num: "01", name: "Portada", light: true, onEnter: function (ctx) {} }
+       ],
+       mount: function (ctx) {},
+       getChapterName: function (index, defaultName, ctx) { return defaultName; },
+       onExportPng: function (ctx) {} // Omit to auto-hide #btn-download-png
+     });
+     ```
+2. **Avoid coupling pitfalls in new themes:**
+   * **Dynamic slide count:** Never hardcode `repeat(8, 1fr)` or `TOTAL_SLIDES`; `player.js` computes slide count from `slides` / `.slide` elements and updates `--slide-count` and `#chapter-drawer-kicker` automatically.
+   * **Reuse `ctx.helpers` & `ctx.player`:** Use `ctx.helpers` (`formatSpanishNumber`, `formatCurrency`, `formatPct`, `getMonthKey`, `isReducedMotion`, `joinParticipants`, `slugifyPeriod`, `createSvgElement`) instead of duplicating formatters, and register animations via `ctx.player` (`setActiveTimeline`, `trackSubAnimation`, `registerSplit`, `trackRaf`, `scheduleTimeout`, `animateValue`) so pause/resume, `visibilitychange`, and slide cleanup work automatically.
+   * **Stable data joins:** Read `report.meta.schema_version` (`1.1`), match rivalry leaders by `rivalry.top_by_count_id` / `rivalry.top_by_amount_id` (falling back to name only for legacy payloads), and use `categories.all_by_count` / `categories.all_by_amount` when showing more than the default Top 5.
+   * **Tokenize colors:** Prefer CSS custom properties (`var(...)`) and `currentColor` in inline SVGs and read computed theme tokens in Canvas 2D PNG exports rather than hardcoding hex literals.
+3. **Validate any new theme before committing:**
+   * `uv run build_wrapped.py --list-themes`
+   * `uv run build_wrapped.py --mock --theme <id>` (and `--mock-participants 3 --year all`)
+   * `uv run python -m unittest discover -s tests -v` and `uvx ruff check .`
+   * Preview over `http://127.0.0.1:8765` in `/browser` checking zero console errors, responsive 9:16 layout, chapter drawer, pause/resume, and PNG export.
 
-## 3. GSAP Choreography & Story Controls
-* **Vendored Offline GSAP Engine:** All 8 slides and the Chapter Index Drawer are choreographed using official minified UMD builds vendored under `templates/vendor/` (`gsap.min.js`, `SplitText.min.js`, `DrawSVGPlugin.min.js`, `CustomEase.min.js`) and inlined by `src/renderer.py` into `templates/base.html` (zero CDN requests).
-  * Gate GSAP ownership with `.has-gsap` on `#story-player` to disable competing CSS keyframes/transitions while retaining legacy CSS animations as a fallback and honoring `prefers-reduced-motion: reduce`.
-  * Share custom editorial eases via `CustomEase` (`editorialOut`, `stampThud`, `cardPop`).
-* **Single Timeline Per Slide + Synchronized Pause:**
-  * Build each slide's choreography (including suspense beats, `DrawSVG` strokes, bar fills, and proxy-based numeric roll-ups) inside one `gsap.timeline()` stored in `state.activeTimeline` rather than chaining `setTimeout` calls.
-  * Sync `state.activeTimeline` and `state.activeSubAnimations` inside `updatePauseUi()` and on `visibilitychange` so hold-to-pause, the Pause button, Spacebar, and opening the chapter drawer freeze/resume every animation mid-frame.
-* **SplitText & Transform Pitfalls to Avoid:**
-  * Track every `SplitText.create(...)` instance in `state.activeSplits` and call `.revert()` inside `cancelSlideAnimations()` so re-entering slides never leaks nested spans.
-  * Never initialize `SplitText` on elements inside `display: none` containers (use `clipPath` + `y` mask reveals for elements shown mid-timeline, or split only after visible).
-  * Preserve static editorial CSS transforms/opacities in `fromTo` end states: `.cover-year` (`-1.5deg`, with vertical padding so `mask: "chars"` does not clip glyphs), `.micro-cutout` (`-1.3deg`), `.archetype-seal` (`-6deg`, `opacity: 0.92`), and `.zine-cutout` (animate parent `.zine-row` so `--tilt` stays intact).
-* **Instagram/Spotify-style navigation:** Left tap (30%) goes back, right tap (70%) advances, press-and-hold pauses auto-advance (`6s` normal / `7.5s` suspense slides). Support keyboard arrows, Spacebar pause, and chapter-grid jumping.
+## 2. Universal Format, Story Controls & Copywriting Invariants
+
+These rules apply across **every annual edition**, regardless of visual style:
+
+* **9:16 Mobile-First Format (`100dvh`):** Optimized for mobile viewing, reserving top space for the progress bars/minimal HUD and bottom space for the final share CTA/replay controls.
+* **100% Offline, Zero Build Steps:** Keep `output/tricount_wrapped.html` strictly self-contained (inline CSS/JS/JSON, optional vendored offline libraries from `templates/vendor/`, pure SVG charts, native Canvas 2D PNG export). Never introduce external CDNs, Tailwind/Bootstrap, or Node build pipelines.
+* **Shared Story Navigation (`templates/player.js`):** Left tap (30%) goes back, right tap (70%) advances, press-and-hold pauses auto-advance, plus swipe, keyboard arrows, Spacebar pause, chapter-grid jumping, `visibilitychange` auto-pause (`updatePauseUi()`), and `prefers-reduced-motion: reduce`.
+* **Tone of Voice (Spanish Copywriting):**
+  * **Second-person plural (*vosotros*):** Playful, affectionate, full of inside humor about shared finances, adapting dynamically for 2 vs. N participants.
+  * **Zero judgment:** Celebrate complementary spending habits playfully (e.g., *"Estratega y Metralleta"*).
+  * **Real expense titles:** Display exact Tricount expense descriptions verbatim for personal resonance, keeping screens punchy and uncluttered.
 * **Recording Smooth Preview GIFs (Playwright + Pillow):** When capturing animated GIFs of Wrapped slides in headless Chromium, inject a synchronized virtual clock (`performance.now`, `Date.now`, `requestAnimationFrame`, `setTimeout`) via `page.add_init_script` stepping `40ms` (`25 fps`) per frame—avoiding CDP `startScreencast` throttling and wall-clock auto-advance drift—and encode with a shared adaptive palette plus `disposal=1, optimize=True` for compact, flicker-free output.
 
-## 4. Tone of Voice (Copywriting)
-* **Second-person plural (addressing the group/couple together):** Playful, affectionate, and full of inside humor about shared finances (in Spanish copy, use *vosotros* and adapt copy dynamically for 2 vs. N participants).
-* **Zero judgment:** Celebrate complementary spending habits playfully (e.g., *"Estratega y Metralleta"*).
-* **Use real expense titles:** Show the exact Tricount expense descriptions verbatim for maximum personal resonance.
+## 3. Reference Edition: `2026-op-art` (Editorial Op-Art & Retro Receipt)
+
+The 2026 default theme lives under `templates/themes/2026-op-art/` (`theme.json`, `slides.html`, `theme.css`, `theme.js`). Preserve these details when maintaining `2026-op-art`, without treating its aesthetic as mandatory for future years:
+
+* **8-Slide Narrative Arc (Alternating Light/Dark Canvases):**
+  1. **Slide 1 — Cover:** Warm light paper (`#eae5d9`) with giant vermilion year numerals (`#DF3B19`), warped checkerboard edges, `1px` sweeping line, and participant stamps.
+  2. **Slide 2 — The Grand Total:** Deep charcoal (`#141413`) with periwinkle (`#8585E8`) extended numerals, transaction count, average ticket, concentric corner arcs, and fun comparison.
+  3. **Slide 3 — The Rivalry ("Who's Treating?"):** Light paper comparing frequency vs. total amount (`#6E8F1A` / `#6B6BD6`) with inline `BALANCE` chips per card. **Single clean view — no `QUIÉN PAGÓ` / `BALANCES` tab switchers.**
+  4. **Slide 4 — The Biggest Expense:** Deep charcoal with a `1px`-bordered framed square card over warped vertical black-and-white stripes plus runner-ups #2/#3.
+  5. **Slide 5 — The Micro-Transaction:** Light paper with oversized black polka dots and a hand-drawn vermilion pen circle highlighting the cheapest ticket.
+  6. **Slide 6 — Top Categories:** Zine-style cutout rectangular label blocks sorted by frequency (`categories.by_frequency`, showing `Nx` and total `€`). **Single clean view — no `POR VECES` / `POR GASTO` tab switchers.**
+  7. **Slide 7 — Peak Moment:** Light paper with interactive monthly SVG bar chart, concentric corner rings, continuous `1px` vector loop, longest streak, and weekday sparkline.
+  8. **Slide 8 — Shareable Receipt Card:** Thermal shopping receipt (`#FAF4E4`) with circular retro **Archetype badge**, highlights, balance settlement note, and `Guardar ticket PNG` / `Repetir` pill CTA.
+* **GSAP & `SplitText` Pitfalls (When Using Vendored GSAP):**
+  * Gate GSAP ownership with `.has-gsap` on `#story-player` (set automatically by `player.js`) so CSS keyframes remain a clean fallback and `prefers-reduced-motion: reduce` is respected.
+  * Build each slide's choreography inside one `gsap.timeline()` registered via `ctx.player.setActiveTimeline(...)` and register every `SplitText.create(...)` via `ctx.player.registerSplit(...)` so re-entering slides calls `.revert()` and never leaks nested spans.
+  * Never initialize `SplitText` on elements inside `display: none` containers (use `clipPath` + `y` mask reveals or split only after visible).
+  * Preserve static editorial CSS transforms/opacities in `fromTo` end states: `.cover-year` (`-1.5deg`, with vertical padding so `mask: "chars"` does not clip glyphs), `.micro-cutout` (`-1.3deg`), `.archetype-seal` (`-6deg`, `opacity: 0.92`), and `.zine-cutout` (animate parent `.zine-row` so `--tilt` stays intact).

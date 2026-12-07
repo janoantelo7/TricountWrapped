@@ -16,6 +16,11 @@ import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+try:
+    from src.models import unwrap_entry as _unwrap_entry
+except ImportError:  # Direct script execution: uv run src/fetch_tricount.py
+    from models import unwrap_entry as _unwrap_entry  # type: ignore[import-not-found,no-redef]
+
 BASE_URL = "https://api.tricount.bunq.com"
 USER_AGENT = "com.bunq.tricount.android:RELEASE:14.10.1:500004160:ANDROID:15:C"
 FALLBACK_USER_AGENTS: tuple[str, ...] = (
@@ -285,15 +290,6 @@ def _create_anonymous_session(
         )
 
     return session_token, user_id, accepted_ua
-
-
-def _unwrap_entry(entry: Any) -> tuple[dict[str, Any], bool]:
-    """Return the inner entry dict and whether it was wrapped in RegistryEntry."""
-    if isinstance(entry, dict) and isinstance(entry.get("RegistryEntry"), dict):
-        return entry["RegistryEntry"], True
-    if isinstance(entry, dict):
-        return entry, False
-    return {}, False
 
 
 def _entry_identity(entry: Any) -> str | None:

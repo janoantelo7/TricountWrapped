@@ -1,14 +1,10 @@
-<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#141413" />
-  <meta name="generator" content="TricountWrapped v{{ app_version }}" />
-  <title>{{ report_title }}</title>
-  <style>{{ inline_css | safe }}</style>
-</head>
-<body>
+{% extends "shell.html" %}
+
+{% block theme_meta %}
+<meta name="theme-color" content="#141413" />
+{% endblock %}
+
+{% block theme_svg_defs %}
   <!-- Hidden shared SVG definitions (offline tactile paper grain filter) -->
   <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
     <defs>
@@ -18,96 +14,14 @@
       </filter>
     </defs>
   </svg>
+{% endblock %}
 
-  <main class="app-backdrop">
-    <section
-      id="story-player"
-      class="story-frame is-light-slide"
-      data-active-slide="0"
-      role="region"
-      aria-roledescription="carrusel de historias"
-      aria-label="Resumen Tricount Wrapped"
-    >
+{% block theme_stage_overlays %}
       <!-- Tactile print paper grain overlay -->
       <div class="paper-grain-overlay" aria-hidden="true"></div>
+{% endblock %}
 
-      <!-- Minimal editorial top HUD (adapts polarity between light & dark slides) -->
-      <header class="story-header">
-        <div id="progress-bars" class="progress-bars" role="tablist" aria-label="Progreso de historias"></div>
-        <div class="header-meta-row">
-          <div class="header-brand">
-            <span class="header-dot" aria-hidden="true"></span>
-            <span id="header-title" class="header-title"></span>
-          </div>
-          <div class="header-controls" data-interactive="true">
-            <button
-              id="btn-prev"
-              type="button"
-              class="icon-btn"
-              aria-label="Historia anterior"
-              title="Anterior (←)"
-            >
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
-                <polyline points="15 18 9 12 15 6"></polyline>
-              </svg>
-            </button>
-            <button
-              id="btn-pause"
-              type="button"
-              class="icon-btn"
-              aria-label="Pausar reproducción"
-              aria-pressed="false"
-              title="Pausar / Reanudar (Espacio)"
-            >
-              <svg id="icon-pause" viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
-                <rect x="6" y="5" width="3.5" height="14"></rect>
-                <rect x="14.5" y="5" width="3.5" height="14"></rect>
-              </svg>
-              <svg id="icon-play" class="is-hidden" viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
-                <polygon points="7,5 19,12 7,19"></polygon>
-              </svg>
-            </button>
-            <button
-              id="btn-next"
-              type="button"
-              class="icon-btn"
-              aria-label="Siguiente historia"
-              title="Siguiente (→)"
-            >
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
-                <polyline points="9 18 15 12 9 6"></polyline>
-              </svg>
-            </button>
-            <button
-              id="btn-chapters"
-              type="button"
-              class="icon-btn"
-              aria-label="Índice de capítulos"
-              aria-expanded="false"
-              title="Capítulos"
-            >
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
-                <rect x="4" y="4" width="6.5" height="6.5"></rect>
-                <rect x="13.5" y="4" width="6.5" height="6.5"></rect>
-                <rect x="4" y="13.5" width="6.5" height="6.5"></rect>
-                <rect x="13.5" y="13.5" width="6.5" height="6.5"></rect>
-              </svg>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <!-- Editorial 2x2 Chapter Index Drawer -->
-      <div id="chapter-drawer" class="chapter-drawer is-hidden" data-interactive="true" role="dialog" aria-label="Índice de historias">
-        <div class="chapter-drawer-head">
-          <span class="chapter-drawer-kicker">ÍNDICE · 08 HISTORIAS</span>
-          <button id="btn-close-chapters" type="button" class="chapter-close-btn" aria-label="Cerrar índice">Cerrar ×</button>
-        </div>
-        <ol id="chapter-list" class="chapter-list"></ol>
-      </div>
-
-      <!-- Main 8-slide viewport -->
-      <div id="slides-stage" class="slides-stage" aria-live="polite">
+{% block theme_slides %}
         <!-- ================================================================
              SLIDE 1 (LIGHT PAPER): Editorial Cover with Warped Checkerboard
              ================================================================ -->
@@ -552,29 +466,6 @@
             </div>
           </div>
         </article>
-      </div>
+{% endblock %}
 
-      <!-- Bottom HUD: High-contrast pill CTA on Slide 8 -->
-      <footer id="story-footer" class="story-footer is-hidden">
-        <div id="footer-download-wrap" class="footer-download-wrap is-hidden" data-interactive="true">
-          <button type="button" id="btn-download-png" class="download-btn">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
-              <path d="M21 15v4H3v-4"></path>
-              <polyline points="7 10 12 15 17 10"></polyline>
-              <line x1="12" y1="15" x2="12" y2="3"></line>
-            </svg>
-            <span id="btn-download-label">Guardar ticket PNG</span>
-          </button>
-          <button type="button" id="btn-replay" class="replay-btn" title="Volver al principio">
-            Repetir
-          </button>
-        </div>
-      </footer>
-    </section>
-  </main>
-
-  <script id="wrapped-data" type="application/json">{{ report_json | safe }}</script>
-  {% if inline_vendor_js %}<script>{{ inline_vendor_js | safe }}</script>{% endif %}
-  <script>{{ inline_js | safe }}</script>
-</body>
-</html>
+{% block theme_footer_download_label %}Guardar ticket PNG{% endblock %}

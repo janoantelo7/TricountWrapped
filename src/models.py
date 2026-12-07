@@ -24,6 +24,14 @@ SKIP_REASON_INVALID_AMOUNT = "invalid_amount"
 SKIP_REASON_MISSING_DATE = "missing_date"
 SKIP_REASON_INVALID_DATE = "invalid_date"
 
+SKIP_REASON_DESCRIPTIONS_ES: dict[str, str] = {
+    SKIP_REASON_MALFORMED_ENTRY: "entrada malformada o vacía",
+    SKIP_REASON_MISSING_AMOUNT: "falta amount.value",
+    SKIP_REASON_INVALID_AMOUNT: "amount.value inválido",
+    SKIP_REASON_MISSING_DATE: "falta date",
+    SKIP_REASON_INVALID_DATE: "date inválida",
+}
+
 
 @dataclass(frozen=True)
 class SkippedEntry:
@@ -122,13 +130,19 @@ def _unwrap_membership(raw_membership: Any) -> dict[str, Any]:
     return raw_membership
 
 
+def unwrap_entry(raw_entry: Any) -> tuple[dict[str, Any], bool]:
+    """Unwrap a RegistryEntry wrapper into ``(inner_dict, was_wrapped)``."""
+    if isinstance(raw_entry, dict) and isinstance(raw_entry.get("RegistryEntry"), dict):
+        return raw_entry["RegistryEntry"], True
+    if isinstance(raw_entry, dict):
+        return raw_entry, False
+    return {}, False
+
+
 def _unwrap_entry(raw_entry: Any) -> dict[str, Any]:
     """Unwrap a RegistryEntry wrapper into its inner entry dictionary."""
-    if not isinstance(raw_entry, dict):
-        return {}
-    if isinstance(raw_entry.get("RegistryEntry"), dict):
-        return raw_entry["RegistryEntry"]
-    return raw_entry
+    inner, _ = unwrap_entry(raw_entry)
+    return inner
 
 
 def _extract_participant_id(membership: dict[str, Any]) -> str:

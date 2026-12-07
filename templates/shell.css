@@ -1,0 +1,487 @@
+/* ==========================================================================
+   Tricount Wrapped — Shared Story Player Shell CSS
+   Reusable layout, responsive 9:16 frame, dynamic progress bars, top HUD,
+   chapter drawer, slides stage, and footer controls. Theme CSS overrides tokens.
+   ========================================================================== */
+
+:root {
+  /* Fallback tokens so minimal themes render cleanly without redefining all vars */
+  --bg-studio: #1c1b18;
+  --paper-base: #eae5d9;
+  --paper-ink: #141413;
+  --paper-rule: rgba(20, 20, 19, 0.22);
+
+  --dark-base: #141413;
+  --dark-ink: #f2ede2;
+  --dark-rule: rgba(242, 237, 226, 0.22);
+
+  --vermilion: #df3b19;
+  --footer-bg: var(--dark-base);
+
+  --font-display: "Arial Black", "Helvetica Neue", "Liberation Sans", "DejaVu Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Helvetica Neue", "Liberation Sans", "DejaVu Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Charter", "Bitstream Charter", Georgia, "Liberation Serif", "Times New Roman", serif;
+  --font-mono: "Courier 10 Pitch", "SFMono-Regular", "Liberation Mono", Menlo, "Courier New", ui-monospace, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+  background: var(--bg-studio);
+  color: var(--dark-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.is-hidden {
+  display: none !important;
+}
+
+/* Quiet matte gallery studio backdrop on desktop */
+.app-backdrop {
+  min-height: 100dvh;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: var(--bg-studio);
+}
+
+/* 9:16 vertical story frame */
+.story-frame {
+  position: relative;
+  height: min(94dvh, 844px);
+  width: auto;
+  aspect-ratio: 9 / 16;
+  max-width: min(94vw, 430px);
+  background: var(--paper-base);
+  color: var(--paper-ink);
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.62);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  touch-action: pan-y;
+  transition: background-color 0.28s ease;
+}
+
+.story-frame.is-dark-slide {
+  background: var(--dark-base);
+  color: var(--dark-ink);
+}
+
+.story-frame.is-light-slide {
+  background: var(--paper-base);
+  color: var(--paper-ink);
+}
+
+@media (max-width: 520px) {
+  .app-backdrop {
+    padding: 0;
+    background: var(--dark-base);
+  }
+
+  .story-frame {
+    width: 100%;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    aspect-ratio: auto;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+  }
+}
+
+/* ==========================================================================
+   Top HUD — Minimal Story Chrome (adapts cleanly to Light & Dark slides)
+   ========================================================================== */
+.story-header {
+  position: relative;
+  z-index: 20;
+  padding: max(12px, env(safe-area-inset-top)) 14px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.progress-bars {
+  display: grid;
+  grid-template-columns: repeat(var(--slide-count, 1), 1fr);
+  gap: 4px;
+}
+
+.progress-track {
+  height: 2.5px;
+  background: rgba(20, 20, 19, 0.18);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--paper-ink);
+  transform-origin: left center;
+}
+
+.story-frame.is-dark-slide .progress-track {
+  background: rgba(242, 237, 226, 0.22);
+}
+
+.story-frame.is-dark-slide .progress-fill {
+  background: var(--dark-ink);
+}
+
+.header-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+
+.header-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--paper-ink);
+}
+
+.story-frame.is-dark-slide .header-brand {
+  color: var(--dark-ink);
+}
+
+.header-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--vermilion);
+  flex-shrink: 0;
+}
+
+.header-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.header-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.icon-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 2px;
+  border: 1px solid rgba(20, 20, 19, 0.26);
+  background: rgba(234, 229, 217, 0.72);
+  color: var(--paper-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.icon-btn:hover {
+  background: var(--paper-ink);
+  color: var(--paper-base);
+}
+
+.story-frame.is-dark-slide .icon-btn {
+  border-color: rgba(242, 237, 226, 0.26);
+  background: rgba(20, 20, 19, 0.72);
+  color: var(--dark-ink);
+}
+
+.story-frame.is-dark-slide .icon-btn:hover {
+  background: var(--dark-ink);
+  color: var(--dark-base);
+}
+
+.icon-btn:active {
+  transform: scale(0.92);
+}
+
+.icon-btn:focus-visible,
+.download-btn:focus-visible,
+.replay-btn:focus-visible,
+.chapter-item-btn:focus-visible {
+  outline: 2px solid var(--vermilion);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   Chapter Index Overlay (2x2 Grid Button)
+   ========================================================================== */
+.chapter-drawer {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: var(--paper-base);
+  color: var(--paper-ink);
+  padding: max(18px, env(safe-area-inset-top)) 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.chapter-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  border-bottom: 1.5px solid var(--paper-ink);
+}
+
+.chapter-drawer-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.chapter-close-btn {
+  border: 1px solid var(--paper-ink);
+  background: transparent;
+  color: var(--paper-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.chapter-close-btn:hover {
+  background: var(--paper-ink);
+  color: var(--paper-base);
+}
+
+.chapter-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow-y: auto;
+}
+
+.chapter-item {
+  border-bottom: 1px solid var(--paper-rule);
+}
+
+.chapter-item-btn {
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 13px 4px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--paper-ink);
+  transition: padding-left 0.14s ease, color 0.14s ease;
+}
+
+.chapter-item-btn:hover {
+  padding-left: 8px;
+  color: var(--vermilion);
+}
+
+.chapter-item-btn.is-current {
+  color: var(--vermilion);
+}
+
+.chapter-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
+.chapter-name {
+  flex: 1;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+.chapter-tone {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  opacity: 0.55;
+}
+
+/* ==========================================================================
+   Main Slides Stage & Polarity Themes
+   ========================================================================== */
+.slides-stage {
+  position: relative;
+  z-index: 5;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.slide {
+  position: absolute;
+  inset: 0;
+  padding: 8px 20px max(22px, env(safe-area-inset-bottom));
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(18px);
+  transition:
+    opacity 0.28s ease,
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+
+.slide::-webkit-scrollbar {
+  display: none;
+}
+
+.slide[data-dir="prev"] {
+  transform: translateX(-18px);
+}
+
+.slide.is-active {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0);
+}
+
+.slide-theme-light {
+  background: var(--paper-base);
+  color: var(--paper-ink);
+}
+
+.slide-theme-dark {
+  background: var(--dark-base);
+  color: var(--dark-ink);
+}
+
+.slide-art {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.slide-inner {
+  position: relative;
+  z-index: 2;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+}
+
+/* ==========================================================================
+   Bottom HUD — High-Contrast Pill CTA on Final Slide
+   ========================================================================== */
+.story-footer {
+  position: relative;
+  z-index: 20;
+  padding: 6px 18px max(16px, env(safe-area-inset-bottom));
+  background: var(--footer-bg, var(--dark-base, #141413));
+}
+
+.footer-download-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.download-btn {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 18px;
+  border-radius: 999px;
+  border: 1.5px solid var(--dark-ink);
+  background: var(--dark-ink);
+  color: var(--dark-base);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: transform 0.14s ease, background-color 0.16s ease, color 0.16s ease;
+}
+
+.download-btn:hover {
+  background: var(--vermilion);
+  border-color: var(--vermilion);
+  color: #faf7ee;
+}
+
+.download-btn:active {
+  transform: scale(0.97);
+}
+
+.replay-btn {
+  padding: 12px 16px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(242, 237, 226, 0.36);
+  background: transparent;
+  color: var(--dark-ink);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.replay-btn:hover {
+  border-color: var(--dark-ink);
+  background: rgba(242, 237, 226, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
