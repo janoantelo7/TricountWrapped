@@ -1531,12 +1531,21 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             html_text,
         )
         self.assertIn(f'<span id="s8-version">v{__version__}</span>', html_text)
-        # Verify vendored GSAP 3 + plugins are inlined offline and wired for Slides 1 & 3.
+        # Verify vendored GSAP 3 + plugins are inlined offline and wired for all 8 slides.
         self.assertIn("SplitText", html_text)
         self.assertIn("DrawSVGPlugin", html_text)
         self.assertIn("CustomEase", html_text)
-        self.assertIn("function animateSlide1CoverGsap(", html_text)
-        self.assertIn("function startSlide3SuspenseGsap(", html_text)
+        for symbol in (
+            "function animateSlide1CoverGsap(",
+            "function animateSlide2TotalsGsap(",
+            "function startSlide3SuspenseGsap(",
+            "function startSlide4SuspenseGsap(",
+            "function animateSlide5MicroGsap(",
+            "function animateSlide6ClassicsGsap(",
+            "function animateSlide7RhythmGsap(",
+            "function animateSlide8SummaryGsap(",
+        ):
+            self.assertIn(symbol, html_text)
 
     def test_mock_group_three_participants_and_cli_rendering(self) -> None:
         """Verify 3-participant mock generation, real balances, and CLI --mock-participants 3."""
