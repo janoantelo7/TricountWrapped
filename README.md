@@ -2,6 +2,12 @@
 
 A Python CLI that fetches shared expenses from a public **Tricount**, computes yearly (or all-time) analytics with exact decimal precision, and generates a **100% self-contained interactive HTML report** in the style of *Spotify Wrapped*, designed mobile-first for both phones and desktops.
 
+<p align="center">
+  <img src="assets/demo.gif" alt="TricountWrapped 2026-op-art theme demo generated with --mock" width="320" />
+</p>
+
+> Preview generated locally with `uv run build_wrapped.py --mock` using the bundled `2026-op-art` (*Editorial Op-Art & Retro Receipt*) theme. Story copy in the generated report is in Spanish.
+
 ---
 
 ## What's Inside the Wrapped
@@ -74,13 +80,17 @@ uv run build_wrapped.py --input data/raw_tricount.json --year 2026 --aliases ali
 
 | Option | Default | Description |
 | :--- | :--- | :--- |
+| `-V`, `--version` | — | Print the project version and exit. |
 | `--url <URL>` | — | Public Tricount share URL to fetch before building the report. Mutually exclusive with `--key` and `--mock`. |
 | `--key <KEY>` | — | Public Tricount identifier key to fetch before building the report. Mutually exclusive with `--url` and `--mock`. |
 | `--input <PATH>` | `data/raw_tricount.json` | Path to save or read the raw Tricount JSON file. |
 | `--year <YEAR \| all>` | Current year | Target year (e.g., `2026`) or `all` for full history. |
 | `--aliases <PATH>` | — | Optional path to an aliases JSON file for normalizing custom expense categories. |
-| `--mock` | `False` | Generate deterministic mock couple expenses without calling the API or reading `--input`. |
+| `--mock` | `False` | Generate deterministic mock shared expenses without calling the API or reading `--input`. |
+| `--mock-participants <N>` | `2` | Number of participants to generate in `--mock` mode (e.g., `3` for a group demo). |
 | `--output <PATH>` | `output/tricount_wrapped.html` | Output path for the self-contained HTML report. |
+| `--theme <THEME_ID>` | `2026-op-art` | Theme ID under `templates/themes/` to render the Wrapped story. |
+| `--list-themes` | `False` | List available themes under `templates/themes/` and exit without loading Tricount data. |
 
 ---
 
@@ -145,23 +155,29 @@ Standard Tricount categories (`FOOD_AND_DRINK`, `GROCERIES`, `TRAVEL`, etc.) are
 
 ```text
 TricountWrapped/
-├── build_wrapped.py        # Single CLI entry point
+├── build_wrapped.py            # Single CLI entry point
+├── assets/
+│   └── demo.gif                # README preview generated from --mock
 ├── src/
-│   ├── fetch_tricount.py   # Anonymous bunq/Tricount session client & schema inspector
-│   ├── models.py           # Domain models and Tricount JSON parser
-│   ├── analytics.py        # Metrics engine, alias normalization, streaks, and archetypes
-│   ├── mock_data.py        # Deterministic couple mock data generator
-│   └── renderer.py         # Jinja2 renderer for the self-contained HTML output
+│   ├── __init__.py             # Single-source runtime version
+│   ├── fetch_tricount.py       # Anonymous bunq/Tricount session client & schema inspector
+│   ├── models.py               # Domain models and Tricount JSON parser
+│   ├── analytics.py            # Metrics engine, alias normalization, streaks, and archetypes
+│   ├── mock_data.py            # Deterministic mock shared expenses generator
+│   └── renderer.py             # Theme discovery & Jinja2 self-contained HTML renderer
 ├── templates/
-│   ├── base.html           # 8-slide Wrapped layout
-│   ├── styles.css          # Mobile-first styling and thermal receipt theme
-│   ├── app.js              # GSAP story player, SVG charts, and Canvas PNG exporter
-│   └── vendor/             # Vendored offline GSAP 3 UMD bundle (SplitText, DrawSVG, CustomEase)
+│   ├── shell.html              # Theme-agnostic story shell & progress bar
+│   ├── shell.css               # Shared player chrome & responsive layout
+│   ├── player.js               # Shared TricountPlayer (touch, keyboard, pause/resume)
+│   ├── themes/
+│   │   └── 2026-op-art/        # Editorial Op-Art & Retro Receipt theme (slides, CSS, JS, manifest)
+│   └── vendor/                 # Vendored offline GSAP 3 UMD bundle (SplitText, DrawSVG, CustomEase)
 ├── tests/
-│   └── test_wrapped.py     # Unit and integration test suite
-├── aliases.example.json    # Sample concept alias configuration
-├── pyproject.toml          # Project configuration and dependencies (uv)
-└── requirements.txt        # Synchronized dependency list
+│   ├── test_fetch_tricount.py  # Fetcher, pagination, and anonymized inspector tests
+│   └── test_wrapped.py         # Financial invariants, offline security, and theme contract tests
+├── aliases.example.json        # Sample concept alias configuration
+├── pyproject.toml              # Project configuration and dependencies (uv)
+└── requirements.txt            # Synchronized dependency list
 ```
 
 ---
