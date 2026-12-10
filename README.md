@@ -52,7 +52,14 @@ uv sync
 Generate a complete Wrapped using deterministic sample couple expenses:
 
 ```bash
+# Default 2026 theme (Editorial Op-Art & Retro Receipt)
 uv run build_wrapped.py --mock
+
+# 2027 showcase theme (Chromatic Studio — typewriter opener, 12 mini-calendars, 4-letter financial personality + aura)
+uv run build_wrapped.py --mock --theme 2027-chromatic
+
+# List all available annual themes
+uv run build_wrapped.py --list-themes
 ```
 
 Open the generated `output/tricount_wrapped.html` file in any browser.
@@ -170,10 +177,11 @@ TricountWrapped/
 │   └── renderer.py             # Theme discovery & Jinja2 self-contained HTML renderer
 ├── templates/
 │   ├── shell.html              # Theme-agnostic story shell & progress bar
-│   ├── shell.css               # Shared player chrome & responsive layout
-│   ├── player.js               # Shared TricountPlayer (touch, keyboard, pause/resume, Web Audio)
+│   ├── shell.css               # Shared player chrome, responsive layout & .tw-* pattern primitives
+│   ├── player.js               # Shared TricountPlayer (navigation, pause/resume, Web Audio, declarative [data-count]/[data-w] & ctx.patterns)
 │   ├── themes/
-│   │   └── 2026-op-art/        # Editorial Op-Art & Retro Receipt theme (slides, CSS, JS, manifest)
+│   │   ├── 2026-op-art/        # Editorial Op-Art & Retro Receipt theme (default, 8 slides)
+│   │   └── 2027-chromatic/     # Chromatic Studio showcase theme (9 slides: typewriter, 12 mini-calendars, 4-letter personality + aura)
 │   └── vendor/                 # Vendored offline GSAP 3 UMD bundle (SplitText, DrawSVG, CustomEase)
 ├── tests/
 │   ├── test_fetch_tricount.py  # Fetcher, pagination, and anonymized inspector tests
