@@ -12,6 +12,18 @@
   {% block theme_svg_defs %}{% endblock %}
 
   <main class="app-backdrop">
+    <button
+      id="btn-stage-prev"
+      type="button"
+      class="stage-nav-btn stage-nav-prev"
+      aria-label="Historia anterior"
+      title="Anterior (←)"
+    >
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+        <polyline points="15 18 9 12 15 6"></polyline>
+      </svg>
+    </button>
+
     <section
       id="story-player"
       class="story-frame is-light-slide"
@@ -71,6 +83,25 @@
               </svg>
             </button>
             <button
+              id="btn-sound"
+              type="button"
+              class="icon-btn sound-btn"
+              aria-label="Activar sonido"
+              aria-pressed="false"
+              title="Sonido (M)"
+            >
+              <svg id="icon-sound-on" class="is-hidden" viewBox="0 0 24 24" width="14" height="14" fill="none" aria-hidden="true">
+                <polygon points="3 9.5 7.5 9.5 13 5 13 19 7.5 14.5 3 14.5" fill="currentColor"></polygon>
+                <path d="M16.2 9.2a4.2 4.2 0 0 1 0 5.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"></path>
+                <path d="M19 6.4a7.8 7.8 0 0 1 0 11.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"></path>
+              </svg>
+              <svg id="icon-sound-off" viewBox="0 0 24 24" width="14" height="14" fill="none" aria-hidden="true">
+                <polygon points="3 9.5 7.5 9.5 13 5 13 19 7.5 14.5 3 14.5" fill="currentColor"></polygon>
+                <line x1="16.5" y1="9.2" x2="21.5" y2="14.8" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"></line>
+                <line x1="21.5" y1="9.2" x2="16.5" y2="14.8" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"></line>
+              </svg>
+            </button>
+            <button
               id="btn-chapters"
               type="button"
               class="icon-btn"
@@ -88,6 +119,9 @@
           </div>
         </div>
       </header>
+
+      <!-- Shared Pause Status Pill (non-blocking indicator when paused/held) -->
+      <div id="pause-badge" class="pause-badge is-hidden" aria-live="polite" aria-hidden="true"><span>EN PAUSA</span></div>
 
       <!-- Shared Chapter Index Drawer -->
       <div id="chapter-drawer" class="chapter-drawer is-hidden" data-interactive="true" role="dialog" aria-label="Índice de historias">
@@ -120,6 +154,18 @@
         </div>
       </footer>
     </section>
+
+    <button
+      id="btn-stage-next"
+      type="button"
+      class="stage-nav-btn stage-nav-next"
+      aria-label="Siguiente historia"
+      title="Siguiente (→)"
+    >
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+        <polyline points="9 18 15 12 9 6"></polyline>
+      </svg>
+    </button>
   </main>
 
   <script id="wrapped-data" type="application/json">{{ report_json | safe }}</script>

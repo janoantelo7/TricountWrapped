@@ -61,8 +61,59 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: clamp(14px, 2.4vw, 28px);
   padding: 18px;
   background: var(--bg-studio);
+}
+
+/* Desktop external stage navigation flanking the 9:16 frame */
+.stage-nav-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(242, 237, 226, 0.22);
+  background: rgba(242, 237, 226, 0.06);
+  color: var(--dark-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease,
+    transform 0.12s ease,
+    opacity 0.18s ease;
+}
+
+.stage-nav-prev svg {
+  transform: translateX(-1px);
+}
+
+.stage-nav-next svg {
+  transform: translateX(1px);
+}
+
+.stage-nav-btn:hover:not(:disabled) {
+  background: var(--dark-ink);
+  border-color: var(--dark-ink);
+  color: var(--dark-base);
+}
+
+.stage-nav-btn:active:not(:disabled) {
+  transform: scale(0.93);
+}
+
+.stage-nav-btn:focus-visible {
+  outline: 2px solid var(--vermilion);
+  outline-offset: 3px;
+}
+
+.stage-nav-btn:disabled {
+  opacity: 0.26;
+  cursor: default;
+  pointer-events: none;
 }
 
 /* 9:16 vertical story frame */
@@ -92,6 +143,16 @@ body {
 .story-frame.is-light-slide {
   background: var(--paper-base);
   color: var(--paper-ink);
+}
+
+@media (max-width: 760px) {
+  .app-backdrop {
+    gap: 0;
+  }
+
+  .stage-nav-btn {
+    display: none;
+  }
 }
 
 @media (max-width: 520px) {
@@ -128,6 +189,7 @@ body {
   display: grid;
   grid-template-columns: repeat(var(--slide-count, 1), 1fr);
   gap: 4px;
+  transition: opacity 0.18s ease;
 }
 
 .progress-track {
@@ -163,7 +225,9 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
   font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
@@ -185,6 +249,7 @@ body {
 }
 
 .header-title {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -193,6 +258,7 @@ body {
 .header-controls {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 4px;
   flex-shrink: 0;
 }
@@ -208,7 +274,7 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
 }
 
 .icon-btn:hover {
@@ -237,6 +303,149 @@ body {
 .chapter-item-btn:focus-visible {
   outline: 2px solid var(--vermilion);
   outline-offset: 2px;
+}
+
+/* Sound toggle states: playing (active) and slide-0 pre-unlock (armed) */
+#btn-sound.is-sound-active,
+.story-frame.is-dark-slide #btn-sound.is-sound-active {
+  border-color: var(--vermilion);
+  background: var(--vermilion);
+  color: #faf7ee;
+}
+
+#btn-sound.is-sound-active:hover {
+  border-color: var(--paper-ink);
+  background: var(--paper-ink);
+  color: var(--paper-base);
+}
+
+.story-frame.is-dark-slide #btn-sound.is-sound-active:hover {
+  border-color: var(--dark-ink);
+  background: var(--dark-ink);
+  color: var(--dark-base);
+}
+
+#btn-sound.is-sound-armed,
+.story-frame.is-dark-slide #btn-sound.is-sound-armed {
+  border-color: var(--vermilion);
+  color: var(--vermilion);
+  animation: soundArmedPulse 2.1s ease-in-out infinite;
+}
+
+#btn-sound.is-sound-armed:hover {
+  border-color: var(--vermilion);
+  background: var(--vermilion);
+  color: #faf7ee;
+}
+
+@keyframes soundArmedPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(223, 59, 25, 0.38);
+  }
+  60% {
+    box-shadow: 0 0 0 4px rgba(223, 59, 25, 0);
+  }
+}
+
+/* Compact header controls on narrow 320px-360px screens */
+@media (max-width: 380px) {
+  .story-header {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .header-meta-row {
+    gap: 6px;
+  }
+
+  .header-brand {
+    gap: 5px;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+  }
+
+  .header-controls {
+    gap: 3px;
+  }
+
+  .icon-btn {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+@media (max-width: 340px) {
+  .header-brand {
+    font-size: 9.5px;
+    letter-spacing: 0.04em;
+  }
+}
+
+/* ==========================================================================
+   Pause Status Pill & Paused Frame Feedback
+   ========================================================================== */
+.pause-badge {
+  position: absolute;
+  top: calc(max(12px, env(safe-area-inset-top)) + 48px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 20, 19, 0.9);
+  background: rgba(20, 20, 19, 0.9);
+  color: var(--paper-base);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+}
+
+.pause-badge::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--vermilion);
+  flex-shrink: 0;
+}
+
+.story-frame.is-dark-slide .pause-badge {
+  border-color: rgba(242, 237, 226, 0.92);
+  background: rgba(242, 237, 226, 0.94);
+  color: var(--dark-base);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
+}
+
+#story-player.is-paused .progress-bars {
+  opacity: 0.72;
+}
+
+#story-player.is-paused #btn-pause {
+  border-color: var(--paper-ink);
+  background: var(--paper-ink);
+  color: var(--paper-base);
+}
+
+.story-frame.is-dark-slide#story-player.is-paused #btn-pause {
+  border-color: var(--dark-ink);
+  background: var(--dark-ink);
+  color: var(--dark-base);
+}
+
+#story-player.is-paused #btn-pause:hover,
+.story-frame.is-dark-slide#story-player.is-paused #btn-pause:hover {
+  border-color: var(--vermilion);
+  background: var(--vermilion);
+  color: #faf7ee;
 }
 
 /* ==========================================================================
@@ -483,5 +692,9 @@ body {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  #btn-sound.is-sound-armed {
+    animation: none !important;
   }
 }

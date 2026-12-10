@@ -608,6 +608,15 @@
         },
         1.24
       );
+      tl.call(
+        function () {
+          if (ctx && ctx.audio && !helpers.isReducedMotion()) {
+            ctx.audio.playCue("sparkle");
+          }
+        },
+        null,
+        1.24
+      );
     }
 
     if (ledgerPair) {
@@ -705,6 +714,9 @@
         onDone: function () {
           counterEl.textContent = finalTotalFormatted;
           ctx.player.triggerBump(counterEl);
+          if (ctx && ctx.audio && !helpers.isReducedMotion()) {
+            ctx.audio.playCue("sparkle");
+          }
         }
       });
     }
@@ -929,6 +941,13 @@
     revealEl.classList.add("is-visible");
     revealEl.setAttribute("aria-hidden", "false");
 
+    if (ctx && ctx.audio) {
+      ctx.audio.setEnergy(3);
+      if (!instant && !helpers.isReducedMotion()) {
+        ctx.audio.playCue("impact");
+      }
+    }
+
     var fills = Array.prototype.slice.call(revealEl.querySelectorAll(".meter-fill"));
     var pctLabels = Array.prototype.slice.call(revealEl.querySelectorAll(".js-payer-hero-pct"));
     var amtLabels = Array.prototype.slice.call(revealEl.querySelectorAll(".js-payer-amount"));
@@ -1089,6 +1108,10 @@
       }
     });
 
+    if (ctx && ctx.audio) {
+      ctx.audio.playCue("riser", { duration: 1.45 });
+    }
+
     var tl = gsapLib.timeline();
 
     // Beat 1: Editorial ink line (DrawSVG), registration marks, kinetic SplitText heading.
@@ -1203,6 +1226,12 @@
         suspenseEl.setAttribute("aria-hidden", "true");
         revealEl.classList.add("is-visible");
         revealEl.setAttribute("aria-hidden", "false");
+        if (ctx && ctx.audio) {
+          ctx.audio.setEnergy(3);
+          if (!helpers.isReducedMotion()) {
+            ctx.audio.playCue("impact");
+          }
+        }
       },
       null,
       "reveal"
@@ -1393,6 +1422,10 @@
     revealEl.classList.remove("is-visible");
     revealEl.setAttribute("aria-hidden", "true");
 
+    if (ctx && ctx.audio) {
+      ctx.audio.playCue("riser", { duration: 1.45 });
+    }
+
     ctx.player.scheduleTimeout(function () {
       revealSlide3Results(ctx, false);
     }, RIVALRY_SUSPENSE_MS);
@@ -1507,6 +1540,13 @@
     revealEl.classList.add("is-visible");
     revealEl.setAttribute("aria-hidden", "false");
 
+    if (ctx && ctx.audio) {
+      ctx.audio.setEnergy(4);
+      if (!instant && !helpers.isReducedMotion()) {
+        ctx.audio.playCue("impact");
+      }
+    }
+
     var winnerAmountEl = revealEl.querySelector(".js-epic-winner-amount");
     if (!winnerAmountEl) {
       return;
@@ -1579,6 +1619,10 @@
 
     if (winnerAmountEl) {
       winnerAmountEl.textContent = helpers.formatCurrency(0, symbol);
+    }
+
+    if (ctx && ctx.audio) {
+      ctx.audio.playCue("riser", { duration: 1.35 });
     }
 
     var tl = gsapLib.timeline();
@@ -1674,6 +1718,12 @@
         suspenseEl.setAttribute("aria-hidden", "true");
         revealEl.classList.add("is-visible");
         revealEl.setAttribute("aria-hidden", "false");
+        if (ctx && ctx.audio) {
+          ctx.audio.setEnergy(4);
+          if (!helpers.isReducedMotion()) {
+            ctx.audio.playCue("impact");
+          }
+        }
       },
       null,
       "reveal"
@@ -1787,6 +1837,10 @@
     suspenseEl.setAttribute("aria-hidden", "false");
     revealEl.classList.remove("is-visible");
     revealEl.setAttribute("aria-hidden", "true");
+
+    if (ctx && ctx.audio) {
+      ctx.audio.playCue("riser", { duration: 1.35 });
+    }
 
     ctx.player.scheduleTimeout(function () {
       revealSlide4Epic(ctx, false);
@@ -1918,7 +1972,16 @@
       tl.fromTo(
         circlePath,
         { drawSVG: "0%" },
-        { drawSVG: "100%", duration: 0.84, ease: "power2.inOut" },
+        {
+          drawSVG: "100%",
+          duration: 0.84,
+          ease: "power2.inOut",
+          onComplete: function () {
+            if (ctx && ctx.audio && !ctx.helpers.isReducedMotion()) {
+              ctx.audio.playCue("sparkle");
+            }
+          }
+        },
         0.42
       );
     }
@@ -2436,6 +2499,9 @@
             g.classList.remove("is-selected");
           });
           group.classList.add("is-selected");
+          if (ctx && ctx.audio) {
+            ctx.audio.playCue("tap");
+          }
           if (tooltipEl) {
             tooltipEl.textContent =
               monthDisplayLabel.toUpperCase() +
@@ -2940,6 +3006,15 @@
         { scale: 1, rotation: -6, opacity: 0.92, duration: 0.52, ease: ctx.eases.stamp },
         0.48
       );
+      tl.call(
+        function () {
+          if (ctx && ctx.audio && !ctx.helpers.isReducedMotion()) {
+            ctx.audio.playCue("stamp");
+          }
+        },
+        null,
+        0.48
+      );
     }
 
     if (archCopyEl) {
@@ -3318,6 +3393,9 @@
           URL.revokeObjectURL(url);
         }, 1500);
       }
+      if (ctx && ctx.audio) {
+        ctx.audio.playCue("sparkle");
+      }
     }
 
     if (canvas.toBlob) {
@@ -3354,6 +3432,7 @@
         name: "Portada",
         light: true,
         durationMs: SLIDE_DURATION_MS,
+        audioEnergy: 1,
         onEnter: animateSlide1CoverGsap
       },
       {
@@ -3362,6 +3441,7 @@
         name: "El gran total",
         light: false,
         durationMs: SLIDE_DURATION_MS,
+        audioEnergy: 2,
         onEnter: animateSlide2Totals
       },
       {
@@ -3370,6 +3450,7 @@
         name: "El gran duelo",
         light: true,
         durationMs: SUSPENSE_SLIDE_DURATION_MS,
+        audioEnergy: 2,
         onEnter: startSlide3Suspense
       },
       {
@@ -3378,6 +3459,7 @@
         name: "El capricho del año",
         light: false,
         durationMs: SUSPENSE_SLIDE_DURATION_MS,
+        audioEnergy: 2,
         onEnter: startSlide4Suspense
       },
       {
@@ -3386,6 +3468,7 @@
         name: "El micro-gasto",
         light: true,
         durationMs: SLIDE_DURATION_MS,
+        audioEnergy: 2,
         onEnter: animateSlide5MicroGsap
       },
       {
@@ -3394,6 +3477,7 @@
         name: "Vuestro ADN de gastos",
         light: false,
         durationMs: SLIDE_DURATION_MS,
+        audioEnergy: 3,
         onEnter: function (ctx) {
           renderSlide6Categories(ctx, 200);
           animateSlide6ClassicsGsap(ctx);
@@ -3405,6 +3489,7 @@
         name: "Ritmo del año",
         light: true,
         durationMs: SLIDE_DURATION_MS,
+        audioEnergy: 3,
         onEnter: function (ctx) {
           ctx.player.trackRaf(requestAnimationFrame(centerSlide7PeakBar));
           animateSlide7RhythmGsap(ctx);
@@ -3416,6 +3501,7 @@
         name: "El ticket final",
         light: false,
         durationMs: SLIDE_DURATION_MS,
+        audioEnergy: 1,
         onEnter: animateSlide8SummaryGsap
       }
     ],

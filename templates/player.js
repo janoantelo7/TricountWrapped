@@ -50,6 +50,9 @@
   var btnPrev = document.getElementById("btn-prev");
   var btnNext = document.getElementById("btn-next");
   var btnPause = document.getElementById("btn-pause");
+  var btnSound = document.getElementById("btn-sound");
+  var iconSoundOn = document.getElementById("icon-sound-on");
+  var iconSoundOff = document.getElementById("icon-sound-off");
   var btnChapters = document.getElementById("btn-chapters");
   var btnCloseChapters = document.getElementById("btn-close-chapters");
   var chapterDrawerEl = document.getElementById("chapter-drawer");
@@ -57,6 +60,9 @@
   var chapterListEl = document.getElementById("chapter-list");
   var iconPause = document.getElementById("icon-pause");
   var iconPlay = document.getElementById("icon-play");
+  var pauseBadge = document.getElementById("pause-badge");
+  var btnStagePrev = document.getElementById("btn-stage-prev");
+  var btnStageNext = document.getElementById("btn-stage-next");
   var storyFooterEl = document.getElementById("story-footer");
   var footerDownloadWrap = document.getElementById("footer-download-wrap");
   var btnDownload = document.getElementById("btn-download-png");
@@ -70,6 +76,9 @@
     btnPrev: btnPrev,
     btnNext: btnNext,
     btnPause: btnPause,
+    btnSound: btnSound,
+    iconSoundOn: iconSoundOn,
+    iconSoundOff: iconSoundOff,
     btnChapters: btnChapters,
     btnCloseChapters: btnCloseChapters,
     chapterDrawer: chapterDrawerEl,
@@ -77,6 +86,9 @@
     chapterList: chapterListEl,
     iconPause: iconPause,
     iconPlay: iconPlay,
+    pauseBadge: pauseBadge,
+    btnStagePrev: btnStagePrev,
+    btnStageNext: btnStageNext,
     storyFooter: storyFooterEl,
     footerDownloadWrap: footerDownloadWrap,
     btnDownload: btnDownload,
@@ -234,6 +246,1147 @@
   };
 
   /* ------------------------------------------------------------------------
+     Procedural Offline Web Audio Soundtrack Engine (100% Web Audio API)
+     ------------------------------------------------------------------------ */
+
+  var AudioCtxCtor = window.AudioContext || window.webkitAudioContext || null;
+  var MASTER_VOLUME = 0.78;
+  var GAIN_EPSILON = 0.0001;
+  var SCHEDULER_INTERVAL_MS = 25;
+  var SCHEDULE_AHEAD_SEC = 0.14;
+  var DEFAULT_AUDIO_BPM = 112;
+  var DEFAULT_AUDIO_CHORDS = [
+    [53, 57, 60, 64],
+    [52, 55, 60, 62],
+    [50, 53, 57, 60],
+    [50, 53, 58, 62]
+  ];
+  var DEFAULT_AUDIO_BASS = [41, 36, 38, 34];
+
+  function safeDecodeQueryToken(token) {
+    try {
+      return decodeURIComponent(String(token || "").replace(/\+/g, " "));
+    } catch (err) {
+      return String(token || "");
+    }
+  }
+
+  function parseMuteQueryParam() {
+    try {
+      var search = window.location && window.location.search ? String(window.location.search) : "";
+      if (!search || search.charAt(0) !== "?") {
+        return false;
+      }
+      var query = search.slice(1);
+      if (!query) {
+        return false;
+      }
+      var pairs = query.split("&");
+      for (var i = 0; i < pairs.length; i++) {
+        var part = pairs[i];
+        if (!part) {
+          continue;
+        }
+        var eqIdx = part.indexOf("=");
+        var rawKey = eqIdx === -1 ? part : part.slice(0, eqIdx);
+        var rawVal = eqIdx === -1 ? "" : part.slice(eqIdx + 1);
+        var key = safeDecodeQueryToken(rawKey).toLowerCase();
+        var val = safeDecodeQueryToken(rawVal).toLowerCase();
+        if (key === "mute" && (eqIdx === -1 || val === "" || val === "1" || val === "true")) {
+          return true;
+        }
+        if ((key === "sound" || key === "audio") && (val === "0" || val === "false" || val === "off")) {
+          return true;
+        }
+      }
+    } catch (err) {
+      // Ignore malformed location search values safely.
+    }
+    return false;
+  }
+
+  var initialMuteFromQuery = parseMuteQueryParam();
+
+  var audioState = {
+    started: false,
+    muted: initialMuteFromQuery,
+    userExplicitMute: initialMuteFromQuery,
+    constructionFailed: false,
+    energy: null,
+    currentStep: 0,
+    nextStepTime: 0,
+    schedulerTimerId: null,
+    activeCueHandles: []
+  };
+
+  var audioConfig = {
+    bpm: DEFAULT_AUDIO_BPM,
+    chords: DEFAULT_AUDIO_CHORDS.slice(),
+    bass: DEFAULT_AUDIO_BASS.slice(),
+    totalSteps: DEFAULT_AUDIO_CHORDS.length * 16
+  };
+
+  var audioCtx = null;
+  var masterGain = null;
+  var compressorNode = null;
+  var dryBus = null;
+  var reverbSend = null;
+  var convolverNode = null;
+  var reverbReturn = null;
+  var delaySend = null;
+  var delayNode = null;
+  var delayFilter = null;
+  var delayFeedback = null;
+  var delayReturn = null;
+  var noiseBuffer = null;
+
+  function cloneChords(chords) {
+    var out = [];
+    for (var i = 0; i < chords.length; i++) {
+      out.push(chords[i].slice());
+    }
+    return out;
+  }
+
+  function isValidMidiList(arr) {
+    if (!Array.isArray(arr) || arr.length === 0) {
+      return false;
+    }
+    for (var i = 0; i < arr.length; i++) {
+      if (typeof arr[i] !== "number" || !isFinite(arr[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function configureAudio(cfg) {
+    var bpm = DEFAULT_AUDIO_BPM;
+    var chords = cloneChords(DEFAULT_AUDIO_CHORDS);
+    var bass = DEFAULT_AUDIO_BASS.slice();
+
+    if (cfg && typeof cfg === "object") {
+      if (typeof cfg.bpm === "number" && isFinite(cfg.bpm) && cfg.bpm > 0) {
+        bpm = Math.max(40, Math.min(220, cfg.bpm));
+      }
+      if (Array.isArray(cfg.chords) && cfg.chords.length > 0) {
+        var validChords = [];
+        for (var i = 0; i < cfg.chords.length; i++) {
+          if (isValidMidiList(cfg.chords[i])) {
+            validChords.push(cfg.chords[i].slice());
+          }
+        }
+        if (validChords.length > 0) {
+          chords = validChords;
+        }
+      }
+      if (isValidMidiList(cfg.bass)) {
+        bass = cfg.bass.slice();
+      }
+    }
+
+    audioConfig.bpm = bpm;
+    audioConfig.chords = chords;
+    audioConfig.bass = bass;
+    audioConfig.totalSteps = Math.max(16, chords.length * 16);
+    audioState.currentStep = audioState.currentStep % audioConfig.totalSteps;
+
+    if (audioCtx && delayNode && delayNode.delayTime) {
+      var dottedEighth = Math.min(0.9, getStepDurationSec() * 3);
+      try {
+        delayNode.delayTime.setValueAtTime(dottedEighth, audioCtx.currentTime);
+      } catch (err) {
+        delayNode.delayTime.value = dottedEighth;
+      }
+    }
+  }
+
+  function getStepDurationSec() {
+    return 60 / audioConfig.bpm / 4;
+  }
+
+  function midiToFreq(midi) {
+    return 440 * Math.pow(2, (midi - 69) / 12);
+  }
+
+  function isAudioSupported() {
+    return Boolean(AudioCtxCtor && !audioState.constructionFailed);
+  }
+
+  function isAudioSuspended() {
+    return Boolean(state.manualPaused || state.holdPaused || state.drawerOpen || document.hidden);
+  }
+
+  function isAudioPlaying() {
+    return Boolean(audioState.started && !audioState.muted && !isAudioSuspended());
+  }
+
+  function createNoiseBuffer(ctx) {
+    var rate = ctx.sampleRate || 44100;
+    var length = Math.max(1, Math.floor(rate * 2.0));
+    var buffer = ctx.createBuffer(1, length, rate);
+    var data = buffer.getChannelData(0);
+    for (var i = 0; i < length; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    return buffer;
+  }
+
+  function createReverbImpulse(ctx) {
+    var rate = ctx.sampleRate || 44100;
+    var length = Math.max(1, Math.floor(rate * 1.4));
+    var channels = 2;
+    var impulse = ctx.createBuffer(channels, length, rate);
+    var fadeInSamples = Math.max(1, Math.floor(rate * 0.005));
+    for (var ch = 0; ch < channels; ch++) {
+      var data = impulse.getChannelData(ch);
+      var lp = 0;
+      for (var i = 0; i < length; i++) {
+        var white = Math.random() * 2 - 1;
+        lp = lp * 0.48 + white * 0.52;
+        var fadeIn = i < fadeInSamples ? i / fadeInSamples : 1;
+        var decay = Math.pow(1 - i / length, 2.8);
+        data[i] = lp * fadeIn * decay * 0.42;
+      }
+    }
+    return impulse;
+  }
+
+  function ensureAudioContext() {
+    if (audioCtx) {
+      return true;
+    }
+    if (!isAudioSupported()) {
+      return false;
+    }
+    try {
+      audioCtx = new AudioCtxCtor();
+      masterGain = audioCtx.createGain();
+      masterGain.gain.value = !audioState.muted && !isAudioSuspended() ? MASTER_VOLUME : 0;
+      masterGain.connect(audioCtx.destination);
+
+      if (typeof audioCtx.createDynamicsCompressor === "function") {
+        compressorNode = audioCtx.createDynamicsCompressor();
+        compressorNode.threshold.value = -16;
+        compressorNode.knee.value = 18;
+        compressorNode.ratio.value = 4;
+        compressorNode.attack.value = 0.004;
+        compressorNode.release.value = 0.18;
+        compressorNode.connect(masterGain);
+      } else {
+        compressorNode = masterGain;
+      }
+
+      dryBus = audioCtx.createGain();
+      dryBus.gain.value = 0.85;
+      dryBus.connect(compressorNode);
+
+      noiseBuffer = createNoiseBuffer(audioCtx);
+
+      reverbSend = audioCtx.createGain();
+      reverbSend.gain.value = 1.0;
+      if (typeof audioCtx.createConvolver === "function") {
+        convolverNode = audioCtx.createConvolver();
+        convolverNode.buffer = createReverbImpulse(audioCtx);
+        reverbReturn = audioCtx.createGain();
+        reverbReturn.gain.value = 0.28;
+        reverbSend.connect(convolverNode);
+        convolverNode.connect(reverbReturn);
+        reverbReturn.connect(compressorNode);
+      } else {
+        reverbSend.connect(compressorNode);
+      }
+
+      delaySend = audioCtx.createGain();
+      delaySend.gain.value = 1.0;
+      if (typeof audioCtx.createDelay === "function") {
+        delayNode = audioCtx.createDelay(1.0);
+        delayNode.delayTime.value = Math.min(0.9, getStepDurationSec() * 3);
+        delayFeedback = audioCtx.createGain();
+        delayFeedback.gain.value = 0.3;
+        delayReturn = audioCtx.createGain();
+        delayReturn.gain.value = 0.22;
+        if (typeof audioCtx.createBiquadFilter === "function") {
+          delayFilter = audioCtx.createBiquadFilter();
+          delayFilter.type = "lowpass";
+          delayFilter.frequency.value = 2300;
+          delaySend.connect(delayNode);
+          delayNode.connect(delayFilter);
+          delayFilter.connect(delayFeedback);
+          delayFeedback.connect(delayNode);
+          delayFilter.connect(delayReturn);
+          delayReturn.connect(compressorNode);
+        } else {
+          delaySend.connect(delayNode);
+          delayNode.connect(delayFeedback);
+          delayFeedback.connect(delayNode);
+          delayNode.connect(delayReturn);
+          delayReturn.connect(compressorNode);
+        }
+      } else {
+        delaySend.connect(compressorNode);
+      }
+
+      return true;
+    } catch (err) {
+      audioState.constructionFailed = true;
+      audioCtx = null;
+      masterGain = null;
+      return false;
+    }
+  }
+
+  function resumeAudioContext() {
+    if (!audioCtx || audioCtx.state !== "suspended" || typeof audioCtx.resume !== "function") {
+      return;
+    }
+    try {
+      var res = audioCtx.resume();
+      if (res && typeof res.catch === "function") {
+        res.catch(function () {});
+      }
+    } catch (err) {
+      // Ignore resume restrictions outside active user gestures.
+    }
+  }
+
+  function rampMasterGain(targetVal, durationSec) {
+    if (!audioCtx || !masterGain || !masterGain.gain) {
+      return;
+    }
+    var now = audioCtx.currentTime;
+    var param = masterGain.gain;
+    var dur = typeof durationSec === "number" && durationSec > 0 ? durationSec : 0.05;
+    try {
+      if (typeof param.cancelScheduledValues === "function") {
+        param.cancelScheduledValues(now);
+      }
+      if (typeof param.setValueAtTime === "function") {
+        param.setValueAtTime(param.value, now);
+      }
+      if (typeof param.linearRampToValueAtTime === "function") {
+        param.linearRampToValueAtTime(targetVal, now + dur);
+      } else {
+        param.value = targetVal;
+      }
+    } catch (err) {
+      param.value = targetVal;
+    }
+  }
+
+  function routeOutput(node, dryLevel, reverbLevel, delayLevel) {
+    if (dryBus && dryLevel > 0) {
+      var drySend = audioCtx.createGain();
+      drySend.gain.value = dryLevel;
+      node.connect(drySend);
+      drySend.connect(dryBus);
+    }
+    if (reverbSend && reverbLevel > 0) {
+      var rev = audioCtx.createGain();
+      rev.gain.value = reverbLevel;
+      node.connect(rev);
+      rev.connect(reverbSend);
+    }
+    if (delaySend && delayLevel > 0) {
+      var del = audioCtx.createGain();
+      del.gain.value = delayLevel;
+      node.connect(del);
+      del.connect(delaySend);
+    }
+  }
+
+  function schedulePad(time, chord, barDurationSec, energy) {
+    if (!audioCtx || !Array.isArray(chord) || chord.length === 0) {
+      return;
+    }
+    var padFilter = audioCtx.createBiquadFilter();
+    padFilter.type = "lowpass";
+    padFilter.frequency.setValueAtTime(920 + energy * 180, time);
+    padFilter.Q.value = 0.7;
+
+    var padGain = audioCtx.createGain();
+    var totalEnd = time + barDurationSec + 0.35;
+    var peak = energy >= 2 ? 0.025 : 0.022;
+    padGain.gain.setValueAtTime(GAIN_EPSILON, time);
+    padGain.gain.linearRampToValueAtTime(peak, time + 0.26);
+    padGain.gain.setValueAtTime(peak, time + Math.max(0.3, barDurationSec - 0.1));
+    padGain.gain.exponentialRampToValueAtTime(GAIN_EPSILON, totalEnd);
+
+    padFilter.connect(padGain);
+    routeOutput(padGain, 0.72, 0.45, 0);
+
+    for (var i = 0; i < chord.length; i++) {
+      var osc = audioCtx.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(midiToFreq(chord[i]), time);
+      osc.detune.setValueAtTime(i % 2 === 0 ? -4 : 4, time);
+      osc.connect(padFilter);
+      osc.start(time);
+      osc.stop(totalEnd + 0.03);
+    }
+  }
+
+  function schedulePluck(time, midiNote, energy) {
+    if (!audioCtx) {
+      return;
+    }
+    var osc = audioCtx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(midiToFreq(midiNote), time);
+
+    var filter = audioCtx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(2200 + energy * 320, time);
+    filter.Q.value = 1.0;
+
+    var gain = audioCtx.createGain();
+    var decay = energy >= 3 ? 0.17 : 0.22;
+    var peak = energy >= 2 ? 0.08 : 0.068;
+    gain.gain.setValueAtTime(GAIN_EPSILON, time);
+    gain.gain.linearRampToValueAtTime(peak, time + 0.006);
+    gain.gain.exponentialRampToValueAtTime(GAIN_EPSILON, time + decay);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    routeOutput(gain, 0.85, 0.28, 0.34);
+
+    osc.start(time);
+    osc.stop(time + decay + 0.03);
+  }
+
+  function scheduleKick(time, energy) {
+    if (!audioCtx) {
+      return;
+    }
+    var osc = audioCtx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(132, time);
+    osc.frequency.exponentialRampToValueAtTime(46, time + 0.085);
+
+    var gain = audioCtx.createGain();
+    var peak = energy >= 3 ? 0.44 : 0.36;
+    gain.gain.setValueAtTime(GAIN_EPSILON, time);
+    gain.gain.linearRampToValueAtTime(peak, time + 0.004);
+    gain.gain.exponentialRampToValueAtTime(GAIN_EPSILON, time + 0.24);
+
+    osc.connect(gain);
+    if (dryBus) {
+      gain.connect(dryBus);
+    }
+    osc.start(time);
+    osc.stop(time + 0.26);
+  }
+
+  function scheduleBass(time, midiNote, energy) {
+    if (!audioCtx) {
+      return;
+    }
+    var freq = midiToFreq(midiNote);
+    var tri = audioCtx.createOscillator();
+    tri.type = "triangle";
+    tri.frequency.setValueAtTime(freq, time);
+
+    var saw = audioCtx.createOscillator();
+    saw.type = "sawtooth";
+    saw.frequency.setValueAtTime(freq, time);
+
+    var triMix = audioCtx.createGain();
+    triMix.gain.value = 0.72;
+    var sawMix = audioCtx.createGain();
+    sawMix.gain.value = 0.28;
+
+    var filter = audioCtx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(energy >= 3 ? 620 : 500, time);
+    filter.frequency.exponentialRampToValueAtTime(175, time + 0.16);
+    filter.Q.value = 1.9;
+
+    var gain = audioCtx.createGain();
+    var peak = energy >= 3 ? 0.24 : 0.2;
+    gain.gain.setValueAtTime(GAIN_EPSILON, time);
+    gain.gain.linearRampToValueAtTime(peak, time + 0.008);
+    gain.gain.exponentialRampToValueAtTime(GAIN_EPSILON, time + 0.22);
+
+    tri.connect(triMix);
+    saw.connect(sawMix);
+    triMix.connect(filter);
+    sawMix.connect(filter);
+    filter.connect(gain);
+    if (dryBus) {
+      gain.connect(dryBus);
+    }
+
+    tri.start(time);
+    saw.start(time);
+    tri.stop(time + 0.24);
+    saw.stop(time + 0.24);
+  }
+
+  function scheduleHat(time, level, decaySec) {
+    if (!audioCtx || !noiseBuffer) {
+      return;
+    }
+    var src = audioCtx.createBufferSource();
+    src.buffer = noiseBuffer;
+
+    var filter = audioCtx.createBiquadFilter();
+    filter.type = "highpass";
+    filter.frequency.setValueAtTime(7200, time);
+
+    var gain = audioCtx.createGain();
+    var decay = decaySec || 0.045;
+    gain.gain.setValueAtTime(GAIN_EPSILON, time);
+    gain.gain.linearRampToValueAtTime(level, time + 0.002);
+    gain.gain.exponentialRampToValueAtTime(GAIN_EPSILON, time + decay);
+
+    src.connect(filter);
+    filter.connect(gain);
+    routeOutput(gain, 0.85, 0.12, 0);
+
+    src.start(time);
+    src.stop(time + decay + 0.02);
+  }
+
+  function scheduleClap(time) {
+    if (!audioCtx || !noiseBuffer) {
+      return;
+    }
+    var src = audioCtx.createBufferSource();
+    src.buffer = noiseBuffer;
+
+    var filter = audioCtx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(1450, time);
+    filter.Q.value = 1.4;
+
+    var gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(GAIN_EPSILON, time);
+    gain.gain.linearRampToValueAtTime(0.14, time + 0.003);
+    gain.gain.exponentialRampToValueAtTime(0.015, time + 0.01);
+    gain.gain.setValueAtTime(0.15, time + 0.011);
+    gain.gain.exponentialRampToValueAtTime(0.018, time + 0.021);
+    gain.gain.setValueAtTime(0.16, time + 0.022);
+    gain.gain.exponentialRampToValueAtTime(GAIN_EPSILON, time + 0.16);
+
+    src.connect(filter);
+    filter.connect(gain);
+    routeOutput(gain, 0.82, 0.36, 0.12);
+
+    src.start(time);
+    src.stop(time + 0.18);
+  }
+
+  function scheduleStep(stepIndex, time) {
+    var energy = audioState.energy != null ? audioState.energy : 1;
+    if (energy <= 0 || !audioCtx) {
+      return;
+    }
+
+    var barIdx = Math.floor(stepIndex / 16) % audioConfig.chords.length;
+    var stepInBar = stepIndex % 16;
+    var chord = audioConfig.chords[barIdx];
+    var bassMidi = audioConfig.bass[barIdx % audioConfig.bass.length];
+    var stepDur = getStepDurationSec();
+
+    if (energy >= 1 && stepInBar === 0) {
+      schedulePad(time, chord, stepDur * 16, energy);
+    }
+
+    if (energy >= 1) {
+      var pluckSteps =
+        energy === 1
+          ? [0, 3, 6, 10, 12]
+          : energy === 2
+            ? [0, 2, 3, 6, 8, 10, 12, 14]
+            : [0, 2, 3, 6, 8, 10, 12, 14, 15];
+      var pluckIdx = pluckSteps.indexOf(stepInBar);
+      if (pluckIdx !== -1 && chord && chord.length > 0) {
+        var note = chord[pluckIdx % chord.length];
+        if (stepInBar === 6 || stepInBar === 14) {
+          note += 12;
+        }
+        schedulePluck(time, note, energy);
+      }
+    }
+
+    if (energy >= 2 && stepInBar % 4 === 0) {
+      scheduleKick(time, energy);
+    }
+
+    if (energy >= 2) {
+      var bassSteps = energy >= 3 ? [0, 3, 6, 8, 10, 14] : [0, 3, 8, 11];
+      if (bassSteps.indexOf(stepInBar) !== -1) {
+        var bNote = bassMidi;
+        if (energy >= 3 && (stepInBar === 10 || stepInBar === 14)) {
+          bNote += 12;
+        }
+        scheduleBass(time, bNote, energy);
+      }
+    }
+
+    if (energy >= 4) {
+      if (stepInBar % 4 === 2) {
+        var openHat = stepInBar === 14 && barIdx % 2 === 1;
+        scheduleHat(time, openHat ? 0.08 : 0.068, openHat ? 0.13 : 0.05);
+      } else if (stepInBar % 4 === 0) {
+        scheduleHat(time, 0.042, 0.04);
+      } else {
+        scheduleHat(time, 0.026, 0.032);
+      }
+    } else if (energy >= 2) {
+      if (stepInBar % 4 === 2) {
+        scheduleHat(time, energy >= 3 ? 0.064 : 0.052, 0.046);
+      } else if (energy >= 3 && stepInBar === 15) {
+        scheduleHat(time, 0.032, 0.035);
+      }
+    }
+
+    if (energy >= 3 && (stepInBar === 4 || stepInBar === 12)) {
+      scheduleClap(time);
+    }
+  }
+
+  function schedulerTick() {
+    if (!isAudioPlaying() || !audioCtx) {
+      stopScheduler();
+      return;
+    }
+    var now = audioCtx.currentTime;
+    var horizon = now + SCHEDULE_AHEAD_SEC;
+    if (audioState.nextStepTime < now - 0.25) {
+      audioState.nextStepTime = now + 0.05;
+    }
+    var stepDur = getStepDurationSec();
+    while (audioState.nextStepTime < horizon) {
+      scheduleStep(audioState.currentStep, audioState.nextStepTime);
+      audioState.nextStepTime += stepDur;
+      audioState.currentStep = (audioState.currentStep + 1) % audioConfig.totalSteps;
+    }
+  }
+
+  function startScheduler() {
+    if (!audioCtx || audioState.schedulerTimerId !== null || !isAudioPlaying()) {
+      return;
+    }
+    audioState.nextStepTime = Math.max(audioState.nextStepTime || 0, audioCtx.currentTime + 0.05);
+    audioState.schedulerTimerId = setInterval(schedulerTick, SCHEDULER_INTERVAL_MS);
+  }
+
+  function stopScheduler() {
+    if (audioState.schedulerTimerId !== null) {
+      clearInterval(audioState.schedulerTimerId);
+      audioState.schedulerTimerId = null;
+    }
+  }
+
+  function registerCueHandle(nodes, gains, endTime) {
+    var handle = {
+      active: true,
+      timerId: null,
+      stop: function (immediateTime) {
+        if (!handle.active) {
+          return;
+        }
+        handle.active = false;
+        if (handle.timerId !== null) {
+          clearTimeout(handle.timerId);
+          handle.timerId = null;
+        }
+        var t =
+          typeof immediateTime === "number"
+            ? immediateTime
+            : audioCtx
+              ? audioCtx.currentTime
+              : 0;
+        for (var gIdx = 0; gIdx < gains.length; gIdx++) {
+          var g = gains[gIdx];
+          try {
+            if (g && g.gain) {
+              g.gain.cancelScheduledValues(t);
+              g.gain.setValueAtTime(g.gain.value, t);
+              g.gain.linearRampToValueAtTime(0, t + 0.02);
+            }
+          } catch (err) {
+            // Ignore envelope cleanup errors on completed nodes.
+          }
+        }
+        for (var nIdx = 0; nIdx < nodes.length; nIdx++) {
+          var node = nodes[nIdx];
+          try {
+            if (node && typeof node.stop === "function") {
+              node.stop(t + 0.025);
+            }
+          } catch (err2) {
+            // Ignore already-stopped scheduled audio sources.
+          }
+        }
+      }
+    };
+    audioState.activeCueHandles.push(handle);
+    var now = audioCtx ? audioCtx.currentTime : 0;
+    var delayMs = Math.max(50, Math.ceil((endTime - now) * 1000) + 120);
+    handle.timerId = setTimeout(function () {
+      handle.active = false;
+      handle.timerId = null;
+      audioState.activeCueHandles = audioState.activeCueHandles.filter(function (item) {
+        return item !== handle;
+      });
+    }, delayMs);
+    return handle;
+  }
+
+  function stopCues() {
+    var handles = audioState.activeCueHandles.slice();
+    audioState.activeCueHandles = [];
+    var now = audioCtx ? audioCtx.currentTime : 0;
+    for (var i = 0; i < handles.length; i++) {
+      handles[i].stop(now);
+    }
+  }
+
+  function playCueRiser(opts) {
+    if (!audioCtx || !noiseBuffer) {
+      return;
+    }
+    var dur =
+      opts && typeof opts.duration === "number" && isFinite(opts.duration) && opts.duration > 0
+        ? Math.max(0.2, Math.min(6.0, opts.duration))
+        : 1.4;
+    var now = audioCtx.currentTime;
+    var end = now + dur;
+    var nodes = [];
+    var gains = [];
+
+    var noiseSrc = audioCtx.createBufferSource();
+    noiseSrc.buffer = noiseBuffer;
+    noiseSrc.loop = true;
+
+    var bpFilter = audioCtx.createBiquadFilter();
+    bpFilter.type = "bandpass";
+    bpFilter.Q.value = 2.8;
+    bpFilter.frequency.setValueAtTime(280, now);
+    bpFilter.frequency.exponentialRampToValueAtTime(4200, end);
+
+    var sweepGain = audioCtx.createGain();
+    sweepGain.gain.setValueAtTime(GAIN_EPSILON, now);
+    sweepGain.gain.exponentialRampToValueAtTime(0.16, Math.max(now + 0.05, end - 0.04));
+    sweepGain.gain.linearRampToValueAtTime(GAIN_EPSILON, end + 0.03);
+
+    noiseSrc.connect(bpFilter);
+    bpFilter.connect(sweepGain);
+    routeOutput(sweepGain, 0.78, 0.35, 0);
+    noiseSrc.start(now);
+    noiseSrc.stop(end + 0.04);
+    nodes.push(noiseSrc);
+    gains.push(sweepGain);
+
+    var tickCount = 10;
+    for (var k = 0; k < tickCount; k++) {
+      var u = k / tickCount;
+      var tickOffset = dur * (1 - Math.pow(1 - u, 1.65));
+      var tickTime = now + tickOffset;
+      var tickOsc = audioCtx.createOscillator();
+      tickOsc.type = "triangle";
+      tickOsc.frequency.setValueAtTime(660 + u * 660, tickTime);
+
+      var tickGain = audioCtx.createGain();
+      tickGain.gain.setValueAtTime(GAIN_EPSILON, tickTime);
+      tickGain.gain.linearRampToValueAtTime(0.04 + u * 0.03, tickTime + 0.004);
+      tickGain.gain.exponentialRampToValueAtTime(GAIN_EPSILON, tickTime + 0.036);
+
+      tickOsc.connect(tickGain);
+      routeOutput(tickGain, 0.75, 0.25, 0.15);
+      tickOsc.start(tickTime);
+      tickOsc.stop(tickTime + 0.05);
+      nodes.push(tickOsc);
+      gains.push(tickGain);
+    }
+
+    registerCueHandle(nodes, gains, end + 0.06);
+  }
+
+  function playCueImpact() {
+    if (!audioCtx) {
+      return;
+    }
+    var now = audioCtx.currentTime;
+    var nodes = [];
+    var gains = [];
+
+    // Deep sub kick drop
+    var kickOsc = audioCtx.createOscillator();
+    kickOsc.type = "sine";
+    kickOsc.frequency.setValueAtTime(112, now);
+    kickOsc.frequency.exponentialRampToValueAtTime(38, now + 0.14);
+
+    var kickGain = audioCtx.createGain();
+    kickGain.gain.setValueAtTime(GAIN_EPSILON, now);
+    kickGain.gain.linearRampToValueAtTime(0.48, now + 0.005);
+    kickGain.gain.exponentialRampToValueAtTime(GAIN_EPSILON, now + 0.45);
+
+    kickOsc.connect(kickGain);
+    if (dryBus) {
+      kickGain.connect(dryBus);
+    }
+    kickOsc.start(now);
+    kickOsc.stop(now + 0.48);
+    nodes.push(kickOsc);
+    gains.push(kickGain);
+
+    // Airy shimmer burst
+    if (noiseBuffer) {
+      var shimSrc = audioCtx.createBufferSource();
+      shimSrc.buffer = noiseBuffer;
+
+      var shimFilter = audioCtx.createBiquadFilter();
+      shimFilter.type = "highpass";
+      shimFilter.frequency.setValueAtTime(2400, now);
+      shimFilter.frequency.exponentialRampToValueAtTime(6000, now + 0.55);
+
+      var shimGain = audioCtx.createGain();
+      shimGain.gain.setValueAtTime(GAIN_EPSILON, now);
+      shimGain.gain.linearRampToValueAtTime(0.14, now + 0.015);
+      shimGain.gain.exponentialRampToValueAtTime(GAIN_EPSILON, now + 0.65);
+
+      shimSrc.connect(shimFilter);
+      shimFilter.connect(shimGain);
+      routeOutput(shimGain, 0.55, 0.65, 0.2);
+      shimSrc.start(now);
+      shimSrc.stop(now + 0.68);
+      nodes.push(shimSrc);
+      gains.push(shimGain);
+    }
+
+    // Harmonic bell chord derived from current bar chord
+    var barIdx = Math.floor(audioState.currentStep / 16) % audioConfig.chords.length;
+    var chord = audioConfig.chords[barIdx] || DEFAULT_AUDIO_CHORDS[0];
+    var bellNotes = [chord[0] + 12, chord[Math.min(2, chord.length - 1)] + 12, chord[chord.length - 1] + 12];
+    for (var i = 0; i < bellNotes.length; i++) {
+      var bellOsc = audioCtx.createOscillator();
+      bellOsc.type = i === 0 ? "triangle" : "sine";
+      bellOsc.frequency.setValueAtTime(midiToFreq(bellNotes[i]), now);
+
+      var bellGain = audioCtx.createGain();
+      bellGain.gain.setValueAtTime(GAIN_EPSILON, now);
+      bellGain.gain.linearRampToValueAtTime(0.075, now + 0.008);
+      bellGain.gain.exponentialRampToValueAtTime(GAIN_EPSILON, now + 0.85);
+
+      bellOsc.connect(bellGain);
+      routeOutput(bellGain, 0.72, 0.52, 0.3);
+      bellOsc.start(now);
+      bellOsc.stop(now + 0.88);
+      nodes.push(bellOsc);
+      gains.push(bellGain);
+    }
+
+    // Re-align the 16th-note step grid to the impact transient
+    var barBase = Math.floor(audioState.currentStep / 16) * 16;
+    audioState.currentStep = (barBase + 1) % audioConfig.totalSteps;
+    audioState.nextStepTime = now + getStepDurationSec();
+
+    registerCueHandle(nodes, gains, now + 0.9);
+  }
+
+  function playCueSparkle() {
+    if (!audioCtx) {
+      return;
+    }
+    var now = audioCtx.currentTime;
+    var barIdx = Math.floor(audioState.currentStep / 16) % audioConfig.chords.length;
+    var chord = audioConfig.chords[barIdx] || DEFAULT_AUDIO_CHORDS[0];
+    var notes = [];
+    for (var i = 0; i < 4; i++) {
+      notes.push(chord[i % chord.length] + 24);
+    }
+    var nodes = [];
+    var gains = [];
+    for (var k = 0; k < notes.length; k++) {
+      var t = now + k * 0.048;
+      var osc = audioCtx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(midiToFreq(notes[k]), t);
+
+      var gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(GAIN_EPSILON, t);
+      gain.gain.linearRampToValueAtTime(0.075, t + 0.004);
+      gain.gain.exponentialRampToValueAtTime(GAIN_EPSILON, t + 0.36);
+
+      osc.connect(gain);
+      routeOutput(gain, 0.72, 0.48, 0.32);
+      osc.start(t);
+      osc.stop(t + 0.39);
+      nodes.push(osc);
+      gains.push(gain);
+    }
+    registerCueHandle(nodes, gains, now + 0.58);
+  }
+
+  function playCueTap() {
+    if (!audioCtx) {
+      return;
+    }
+    var now = audioCtx.currentTime;
+    var nodes = [];
+    var gains = [];
+
+    var osc = audioCtx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(920, now);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.018);
+
+    var gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(GAIN_EPSILON, now);
+    gain.gain.linearRampToValueAtTime(0.075, now + 0.002);
+    gain.gain.exponentialRampToValueAtTime(GAIN_EPSILON, now + 0.024);
+
+    osc.connect(gain);
+    if (dryBus) {
+      gain.connect(dryBus);
+    }
+    osc.start(now);
+    osc.stop(now + 0.03);
+    nodes.push(osc);
+    gains.push(gain);
+
+    if (noiseBuffer) {
+      var nSrc = audioCtx.createBufferSource();
+      nSrc.buffer = noiseBuffer;
+      var bp = audioCtx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(3200, now);
+      bp.Q.value = 1.6;
+      var nGain = audioCtx.createGain();
+      nGain.gain.setValueAtTime(GAIN_EPSILON, now);
+      nGain.gain.linearRampToValueAtTime(0.04, now + 0.001);
+      nGain.gain.exponentialRampToValueAtTime(GAIN_EPSILON, now + 0.012);
+      nSrc.connect(bp);
+      bp.connect(nGain);
+      if (dryBus) {
+        nGain.connect(dryBus);
+      }
+      nSrc.start(now);
+      nSrc.stop(now + 0.02);
+      nodes.push(nSrc);
+      gains.push(nGain);
+    }
+
+    registerCueHandle(nodes, gains, now + 0.04);
+  }
+
+  function playCueStamp() {
+    if (!audioCtx) {
+      return;
+    }
+    var now = audioCtx.currentTime;
+    var nodes = [];
+    var gains = [];
+
+    // Tactile ink-stamp thud
+    var thudOsc = audioCtx.createOscillator();
+    thudOsc.type = "sine";
+    thudOsc.frequency.setValueAtTime(160, now);
+    thudOsc.frequency.exponentialRampToValueAtTime(52, now + 0.07);
+
+    var thudGain = audioCtx.createGain();
+    thudGain.gain.setValueAtTime(GAIN_EPSILON, now);
+    thudGain.gain.linearRampToValueAtTime(0.32, now + 0.004);
+    thudGain.gain.exponentialRampToValueAtTime(GAIN_EPSILON, now + 0.14);
+
+    thudOsc.connect(thudGain);
+    routeOutput(thudGain, 0.9, 0.14, 0);
+    thudOsc.start(now);
+    thudOsc.stop(now + 0.16);
+    nodes.push(thudOsc);
+    gains.push(thudGain);
+
+    // Crisp paper/rubber transient
+    if (noiseBuffer) {
+      var snapSrc = audioCtx.createBufferSource();
+      snapSrc.buffer = noiseBuffer;
+      var snapFilter = audioCtx.createBiquadFilter();
+      snapFilter.type = "bandpass";
+      snapFilter.frequency.setValueAtTime(1800, now);
+      snapFilter.Q.value = 1.8;
+
+      var snapGain = audioCtx.createGain();
+      snapGain.gain.setValueAtTime(GAIN_EPSILON, now);
+      snapGain.gain.linearRampToValueAtTime(0.14, now + 0.002);
+      snapGain.gain.exponentialRampToValueAtTime(GAIN_EPSILON, now + 0.038);
+
+      snapSrc.connect(snapFilter);
+      snapFilter.connect(snapGain);
+      routeOutput(snapGain, 0.85, 0.22, 0);
+      snapSrc.start(now);
+      snapSrc.stop(now + 0.05);
+      nodes.push(snapSrc);
+      gains.push(snapGain);
+    }
+
+    registerCueHandle(nodes, gains, now + 0.18);
+  }
+
+  function updateSoundUi() {
+    var supported = isAudioSupported();
+    var playing = isAudioPlaying();
+    var armed = Boolean(
+      supported &&
+        state.currentIndex === 0 &&
+        !audioState.started &&
+        !audioState.userExplicitMute
+    );
+    if (btnSound) {
+      btnSound.classList.toggle("is-hidden", !supported);
+      btnSound.setAttribute("aria-pressed", playing ? "true" : "false");
+      btnSound.setAttribute("aria-label", playing ? "Silenciar sonido" : "Activar sonido");
+      btnSound.classList.toggle("is-sound-active", playing);
+      btnSound.classList.toggle("is-sound-armed", armed);
+    }
+    if (iconSoundOn && iconSoundOff) {
+      iconSoundOn.classList.toggle("is-hidden", !playing);
+      iconSoundOff.classList.toggle("is-hidden", playing);
+    }
+  }
+
+  function syncAudioPlaybackState() {
+    if (!audioState.started || !audioCtx) {
+      updateSoundUi();
+      return;
+    }
+    if (audioState.muted || isAudioSuspended()) {
+      if (isAudioSuspended()) {
+        stopCues();
+      }
+      rampMasterGain(0, 0.05);
+      stopScheduler();
+    } else {
+      resumeAudioContext();
+      rampMasterGain(MASTER_VOLUME, 0.05);
+      startScheduler();
+    }
+    updateSoundUi();
+  }
+
+  function setAudioEnergy(level) {
+    var num = Number(level);
+    if (!isFinite(num)) {
+      return audioState.energy != null ? audioState.energy : 1;
+    }
+    var clamped = Math.max(0, Math.min(4, Math.round(num)));
+    audioState.energy = clamped;
+    return clamped;
+  }
+
+  function unlockAudio() {
+    if (!isAudioSupported() || audioState.userExplicitMute) {
+      return false;
+    }
+    var wasStarted = audioState.started;
+    if (!wasStarted) {
+      if (!ensureAudioContext()) {
+        updateSoundUi();
+        return false;
+      }
+      audioState.started = true;
+    }
+    resumeAudioContext();
+    if (audioState.energy === null) {
+      setAudioEnergy(resolveSlideAudioEnergy(state.currentIndex));
+    }
+    if (isAudioPlaying()) {
+      if (wasStarted) {
+        rampMasterGain(MASTER_VOLUME, 0.05);
+      }
+      startScheduler();
+    }
+    updateSoundUi();
+    return true;
+  }
+
+  function setAudioMuted(nextMuted) {
+    var shouldMute = Boolean(nextMuted);
+    audioState.muted = shouldMute;
+    audioState.userExplicitMute = shouldMute;
+
+    if (!isAudioSupported()) {
+      updateSoundUi();
+      return audioState.muted;
+    }
+
+    if (shouldMute) {
+      stopCues();
+      rampMasterGain(0, 0.05);
+      stopScheduler();
+      updateSoundUi();
+    } else if (!audioState.started) {
+      unlockAudio();
+    } else {
+      syncAudioPlaybackState();
+    }
+    return audioState.muted;
+  }
+
+  function toggleAudio() {
+    if (!isAudioSupported()) {
+      return false;
+    }
+    if (!audioState.started && !audioState.userExplicitMute) {
+      audioState.muted = false;
+      return unlockAudio();
+    }
+    if (audioState.userExplicitMute) {
+      audioState.userExplicitMute = false;
+      audioState.muted = false;
+      if (!audioState.started) {
+        return unlockAudio();
+      }
+      syncAudioPlaybackState();
+      return true;
+    }
+    return !setAudioMuted(!audioState.muted);
+  }
+
+  function playAudioCue(name, opts) {
+    if (!isAudioPlaying() || !audioCtx || !name) {
+      return false;
+    }
+    if (name === "riser") {
+      playCueRiser(opts);
+      return true;
+    }
+    if (name === "impact") {
+      playCueImpact();
+      return true;
+    }
+    if (name === "sparkle") {
+      playCueSparkle();
+      return true;
+    }
+    if (name === "tap") {
+      playCueTap();
+      return true;
+    }
+    if (name === "stamp") {
+      playCueStamp();
+      return true;
+    }
+    return false;
+  }
+
+  var audioController = {
+    isSupported: isAudioSupported,
+    isMuted: function () {
+      return Boolean(audioState.muted);
+    },
+    isPlaying: isAudioPlaying,
+    unlock: unlockAudio,
+    toggle: toggleAudio,
+    setMuted: setAudioMuted,
+    setEnergy: setAudioEnergy,
+    playCue: playAudioCue,
+    stopCues: stopCues
+  };
+
+  /* ------------------------------------------------------------------------
      Player State & Animation Lifecycle
      ------------------------------------------------------------------------ */
 
@@ -268,6 +1421,17 @@
 
   function isPlaybackPaused() {
     return Boolean(state.manualPaused || state.holdPaused || state.drawerOpen || document.hidden);
+  }
+
+  function resolveSlideAudioEnergy(index) {
+    var def = slideDefs[index];
+    if (def && typeof def.audioEnergy === "number" && isFinite(def.audioEnergy)) {
+      return Math.max(0, Math.min(4, Math.round(def.audioEnergy)));
+    }
+    if (totalSlides <= 1 || index === 0 || index === totalSlides - 1) {
+      return 1;
+    }
+    return 2;
   }
 
   function getSlideDurationMs(index) {
@@ -347,6 +1511,8 @@
   }
 
   function cancelSlideAnimations() {
+    stopCues();
+
     state.activeRafIds.forEach(function (rafId) {
       cancelAnimationFrame(rafId);
     });
@@ -447,6 +1613,19 @@
     return defaultName;
   }
 
+  function syncStageNavButtons() {
+    var atStart = totalSlides <= 0 || state.currentIndex <= 0;
+    var atEnd = totalSlides <= 0 || state.currentIndex >= totalSlides - 1;
+    if (btnStagePrev) {
+      btnStagePrev.disabled = atStart;
+      btnStagePrev.setAttribute("aria-disabled", atStart ? "true" : "false");
+    }
+    if (btnStageNext) {
+      btnStageNext.disabled = atEnd;
+      btnStageNext.setAttribute("aria-disabled", atEnd ? "true" : "false");
+    }
+  }
+
   function renderHeader() {
     var titleEl = document.getElementById("header-title");
     if (titleEl) {
@@ -481,6 +1660,8 @@
       state.progressFills.push(fill);
     }
 
+    syncStageNavButtons();
+    updateSoundUi();
     renderChapterList();
   }
 
@@ -516,6 +1697,9 @@
 
       btn.addEventListener("click", function (ev) {
         ev.stopPropagation();
+        if (!audioState.userExplicitMute) {
+          audioController.unlock();
+        }
         toggleChapterDrawer(false);
         goToSlide(idx, idx < state.currentIndex ? "prev" : "next");
       });
@@ -571,8 +1755,16 @@
 
   function updatePauseUi() {
     var isLast = totalSlides === 0 || state.currentIndex === totalSlides - 1;
+    var showPausedBadge = Boolean(state.manualPaused || state.holdPaused);
     var effectivelyPaused =
       state.manualPaused || state.holdPaused || state.drawerOpen || document.hidden || isLast;
+    if (playerEl) {
+      playerEl.classList.toggle("is-paused", showPausedBadge);
+    }
+    if (pauseBadge) {
+      pauseBadge.classList.toggle("is-hidden", !showPausedBadge);
+      pauseBadge.setAttribute("aria-hidden", showPausedBadge ? "false" : "true");
+    }
     if (btnPause) {
       btnPause.setAttribute("aria-pressed", state.manualPaused ? "true" : "false");
       btnPause.setAttribute(
@@ -585,6 +1777,7 @@
       iconPlay.classList.toggle("is-hidden", !effectivelyPaused);
     }
     syncSlideTimelinePause();
+    syncAudioPlaybackState();
   }
 
   function syncProgressBars() {
@@ -657,6 +1850,17 @@
     }
     if (footerDownloadWrap) {
       footerDownloadWrap.classList.toggle("is-hidden", !isLast);
+    }
+
+    syncStageNavButtons();
+
+    audioController.setEnergy(resolveSlideAudioEnergy(clamped));
+    if (currentDef && currentDef.audioCue) {
+      if (!(currentDef.audioCue === "riser" && isReducedMotion())) {
+        audioController.playCue(currentDef.audioCue, {
+          duration: currentDef.audioCueDuration
+        });
+      }
     }
 
     if (currentDef && typeof currentDef.onEnter === "function") {
@@ -736,6 +1940,12 @@
         if (ev.pointerType === "mouse" && ev.button !== 0) {
           return;
         }
+        var isExcludedBtn = Boolean(
+          ev.target && ev.target.closest && ev.target.closest("#btn-sound, #btn-pause")
+        );
+        if (!isExcludedBtn && !audioState.userExplicitMute) {
+          audioController.unlock();
+        }
         if (state.drawerOpen) {
           return;
         }
@@ -756,6 +1966,15 @@
             updatePauseUi();
           }
         }, 180);
+      });
+
+      playerEl.addEventListener("click", function (ev) {
+        var isExcludedBtn = Boolean(
+          ev.target && ev.target.closest && ev.target.closest("#btn-sound, #btn-pause")
+        );
+        if (!isExcludedBtn && !audioState.userExplicitMute) {
+          audioController.unlock();
+        }
       });
 
       playerEl.addEventListener("pointerup", function (ev) {
@@ -784,8 +2003,14 @@
 
         if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.15) {
           if (dx < 0) {
+            if (audioController.isPlaying() && state.currentIndex < totalSlides - 1) {
+              audioController.playCue("tap");
+            }
             nextSlide();
           } else {
+            if (audioController.isPlaying() && state.currentIndex > 0) {
+              audioController.playCue("tap");
+            }
             prevSlide();
           }
           return;
@@ -795,8 +2020,14 @@
           var rect = playerEl.getBoundingClientRect();
           var relX = ev.clientX - rect.left;
           if (relX < rect.width * 0.3) {
+            if (audioController.isPlaying() && state.currentIndex > 0) {
+              audioController.playCue("tap");
+            }
             prevSlide();
           } else {
+            if (audioController.isPlaying() && state.currentIndex < totalSlides - 1) {
+              audioController.playCue("tap");
+            }
             nextSlide();
           }
         }
@@ -816,6 +2047,12 @@
     if (btnPrev) {
       btnPrev.addEventListener("click", function (ev) {
         ev.stopPropagation();
+        if (!audioState.userExplicitMute) {
+          audioController.unlock();
+        }
+        if (audioController.isPlaying() && state.currentIndex > 0) {
+          audioController.playCue("tap");
+        }
         prevSlide();
       });
     }
@@ -823,7 +2060,46 @@
     if (btnNext) {
       btnNext.addEventListener("click", function (ev) {
         ev.stopPropagation();
+        if (!audioState.userExplicitMute) {
+          audioController.unlock();
+        }
+        if (audioController.isPlaying() && state.currentIndex < totalSlides - 1) {
+          audioController.playCue("tap");
+        }
         nextSlide();
+      });
+    }
+
+    if (btnStagePrev) {
+      btnStagePrev.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        if (!audioState.userExplicitMute) {
+          audioController.unlock();
+        }
+        if (audioController.isPlaying()) {
+          audioController.playCue("tap");
+        }
+        prevSlide();
+      });
+    }
+
+    if (btnStageNext) {
+      btnStageNext.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        if (!audioState.userExplicitMute) {
+          audioController.unlock();
+        }
+        if (audioController.isPlaying()) {
+          audioController.playCue("tap");
+        }
+        nextSlide();
+      });
+    }
+
+    if (btnSound) {
+      btnSound.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        audioController.toggle();
       });
     }
 
@@ -852,6 +2128,9 @@
     if (btnReplay) {
       btnReplay.addEventListener("click", function (ev) {
         ev.stopPropagation();
+        if (!audioState.userExplicitMute) {
+          audioController.unlock();
+        }
         state.manualPaused = false;
         goToSlide(0, "next");
       });
@@ -872,23 +2151,64 @@
     });
 
     document.addEventListener("keydown", function (ev) {
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) {
+        return;
+      }
+      var activeEl = document.activeElement;
+      var activeTag = activeEl && activeEl.tagName ? activeEl.tagName.toUpperCase() : "";
+      if (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT") {
+        return;
+      }
+      if (activeEl && activeEl.isContentEditable) {
+        return;
+      }
+
       if (ev.key === "Escape" && state.drawerOpen) {
         ev.preventDefault();
         toggleChapterDrawer(false);
         return;
       }
+      if (ev.key === "m" || ev.key === "M") {
+        ev.preventDefault();
+        audioController.toggle();
+        return;
+      }
       if (state.drawerOpen) {
+        return;
+      }
+      if (ev.key === "p" || ev.key === "P") {
+        ev.preventDefault();
+        state.manualPaused = !state.manualPaused;
+        updatePauseUi();
         return;
       }
       if (ev.key === "ArrowLeft") {
         ev.preventDefault();
+        if (!audioState.userExplicitMute) {
+          audioController.unlock();
+        }
+        if (audioController.isPlaying() && state.currentIndex > 0) {
+          audioController.playCue("tap");
+        }
         prevSlide();
       } else if (ev.key === "ArrowRight") {
         ev.preventDefault();
+        if (!audioState.userExplicitMute) {
+          audioController.unlock();
+        }
+        if (audioController.isPlaying() && state.currentIndex < totalSlides - 1) {
+          audioController.playCue("tap");
+        }
         nextSlide();
+      } else if (ev.key === "Enter") {
+        if (activeEl && activeEl.id === "btn-sound") {
+          return;
+        }
+        if (!audioState.userExplicitMute) {
+          audioController.unlock();
+        }
       } else if (ev.key === " " || ev.code === "Space") {
-        var activeEl = document.activeElement;
-        if (activeEl && activeEl.tagName === "BUTTON") {
+        if (activeTag === "BUTTON" || activeTag === "A") {
           return;
         }
         ev.preventDefault();
@@ -941,6 +2261,7 @@
       habits: habits,
       summary: summary,
       player: playerController,
+      audio: audioController,
       helpers: helpers,
       gsap: gsapLib,
       plugins: plugins,
@@ -969,6 +2290,7 @@
 
     themeRegistered = true;
     activeTheme = themeDef || {};
+    configureAudio(activeTheme.audio);
     slides = Array.prototype.slice.call(document.querySelectorAll(".slide"));
 
     if (Array.isArray(activeTheme.slides) && activeTheme.slides.length > 0) {
@@ -1009,6 +2331,7 @@
   window.TricountPlayer = {
     registerTheme: registerTheme,
     helpers: helpers,
+    audio: audioController,
     getContext: function () {
       return sharedContext;
     }
