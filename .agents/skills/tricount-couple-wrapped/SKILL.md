@@ -57,7 +57,7 @@ To create a new annual edition without modifying `src/analytics.py`, `templates/
    * **Stable data joins:** Read `report.meta.schema_version` (`1.2`), consume `ctx.firstExpense`, `ctx.calendar`, and `ctx.personality` directly, match rivalry leaders by `rivalry.top_by_count_id` / `rivalry.top_by_amount_id` (falling back to name only for legacy payloads), and use `categories.all_by_count` / `categories.all_by_amount` when showing more than the default Top 5.
    * **Tokenize colors:** Prefer CSS custom properties (`var(...)`) and `currentColor` in inline SVGs and read computed theme tokens in Canvas 2D PNG exports rather than hardcoding hex literals.
 3. **Validate any new theme before committing:**
-   * `uv run build_wrapped.py --list-themes` (bundled themes: `2026-op-art` and `2027-chromatic`)
+   * `uv run build_wrapped.py --list-themes` (bundled default theme: `2026-op-art`)
    * `uv run build_wrapped.py --mock --theme <id>` (and `--mock-participants 3 --year all`)
    * `uv run python -m unittest discover -s tests -v` and `uvx ruff check .`
    * Preview over `http://127.0.0.1:8765` in `/browser` checking zero console errors, responsive 9:16 layout, chapter drawer, pause/resume, and PNG export.
@@ -79,15 +79,18 @@ These rules apply across **every annual edition**, regardless of visual style:
 
 The 2026 default theme lives under `templates/themes/2026-op-art/` (`theme.json`, `slides.html`, `theme.css`, `theme.js`). Preserve these details when maintaining `2026-op-art`, without treating its aesthetic as mandatory for future years:
 
-* **8-Slide Narrative Arc (Alternating Light/Dark Canvases):**
+* **11-Slide Narrative Arc (Editorial Light/Dark Canvases):**
   1. **Slide 1 — Cover:** Warm light paper (`#eae5d9`) with giant vermilion year numerals (`#DF3B19`), warped checkerboard edges, `1px` sweeping line, and participant stamps.
-  2. **Slide 2 — The Grand Total:** Deep charcoal (`#141413`) with periwinkle (`#8585E8`) extended numerals, transaction count, average ticket, concentric corner arcs, and fun comparison.
-  3. **Slide 3 — The Rivalry ("Who's Treating?"):** Light paper comparing frequency vs. total amount (`#6E8F1A` / `#6B6BD6`) with inline `BALANCE` chips per card. **Single clean view — no `QUIÉN PAGÓ` / `BALANCES` tab switchers.**
-  4. **Slide 4 — The Biggest Expense:** Deep charcoal with a `1px`-bordered framed square card over warped vertical black-and-white stripes plus runner-ups #2/#3.
-  5. **Slide 5 — The Micro-Transaction:** Light paper with oversized black polka dots and a hand-drawn vermilion pen circle highlighting the cheapest ticket.
-  6. **Slide 6 — Top Categories:** Zine-style cutout rectangular label blocks sorted by frequency (`categories.by_frequency`, showing `Nx` and total `€`). **Single clean view — no `POR VECES` / `POR GASTO` tab switchers.**
-  7. **Slide 7 — Peak Moment:** Light paper with interactive monthly SVG bar chart, concentric corner rings, continuous `1px` vector loop, longest streak, and weekday sparkline.
-  8. **Slide 8 — Shareable Receipt Card:** Thermal shopping receipt (`#FAF4E4`) with circular retro **Archetype badge**, highlights, balance settlement note, and `Guardar ticket PNG` / `Repetir` pill CTA.
+  2. **Slide 2 — El primer ticket (First Expense):** Deep charcoal (`#141413`) archival typewriter proof slip displaying the verbatim first expense description (`ctx.patterns.typewrite` with `.tw-type-cursor`), date, weekday tag, amount, payer, category, and split footnote.
+  3. **Slide 3 — The Grand Total:** Deep charcoal (`#141413`) with periwinkle (`#8585E8`) extended numerals, transaction count, average ticket, concentric corner arcs, and fun comparison.
+  4. **Slide 4 — The Rivalry ("Who's Treating?"):** Light paper comparing frequency vs. total amount (`#6E8F1A` / `#6B6BD6`) with inline `BALANCE` chips per card. **Single clean view — no `QUIÉN PAGÓ` / `BALANCES` tab switchers.**
+  5. **Slide 5 — The Biggest Expense:** Deep charcoal with a `1px`-bordered framed square card over warped vertical black-and-white stripes plus runner-ups #2/#3.
+  6. **Slide 6 — The Micro-Transaction:** Light paper with oversized black polka dots and a hand-drawn vermilion pen circle highlighting the cheapest ticket.
+  7. **Slide 7 — Top Categories:** Zine-style cutout rectangular label blocks sorted by frequency (`categories.by_frequency`, showing `Nx` and total `€`). **Single clean view — no `POR VECES` / `POR GASTO` tab switchers.**
+  8. **Slide 8 — Peak Moment:** Light paper with interactive monthly SVG bar chart, concentric corner rings, continuous `1px` vector loop, longest streak, and weekday sparkline.
+  9. **Slide 9 — Constancia diaria (12 Mini-Calendars):** Deep charcoal (`#141413`) with 12 Monday-first cascading mini-calendars (`ctx.patterns.renderMiniCalendars` / `animateMiniCalendars`), 2026 editorial palette heat levels, active-day and record-streak KPIs, streak ring highlights, and interactive day-tap readout.
+  10. **Slide 10 — Personalidad financiera (Financial Personality):** Warm light paper (`#eae5d9`) styled in 2026 Editorial Op-Art (`ctx.patterns.renderPersonality` / `animatePersonality`), featuring crisp ink rules, 4-letter `{E,C}{F,D}{R,P}{G,M}` typographic stamp cards, archetype title/tagline, and 4 bipolar percentage trait bars.
+  11. **Slide 11 — Shareable Receipt Card:** Thermal shopping receipt (`#FAF4E4`) with circular retro **Archetype badge**, highlights, balance settlement note, and `Guardar ticket PNG` / `Repetir` pill CTA.
 * **GSAP & `SplitText` Pitfalls (When Using Vendored GSAP):**
   * Gate GSAP ownership with `.has-gsap` on `#story-player` (set automatically by `player.js`) so CSS keyframes remain a clean fallback and `prefers-reduced-motion: reduce` is respected.
   * Build each slide's choreography inside one `gsap.timeline()` registered via `ctx.player.setActiveTimeline(...)` and register every `SplitText.create(...)` via `ctx.player.registerSplit(...)` so re-entering slides calls `.revert()` and never leaks nested spans.

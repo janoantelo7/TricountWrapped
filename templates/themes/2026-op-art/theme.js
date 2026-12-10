@@ -1,6 +1,6 @@
 /* ==========================================================================
    Tricount Wrapped — 2026 Theme (Editorial Op-Art & Retro Receipt)
-   Registers the 8-slide 2026 experience onto window.TricountPlayer.
+   Registers the 11-slide 2026 experience onto window.TricountPlayer.
    100% offline vanilla ES5-compatible JS.
    ========================================================================== */
 
@@ -12,10 +12,14 @@
   }
 
   var SLIDE_DURATION_MS = 6000;
+  var FIRST_SLIDE_DURATION_MS = 7000;
   var SUSPENSE_SLIDE_DURATION_MS = 7500;
+  var CALENDAR_SLIDE_DURATION_MS = 7800;
+  var PERSONALITY_SLIDE_DURATION_MS = 7800;
   var RIVALRY_SUSPENSE_MS = 1450;
   var EPIC_SUSPENSE_MS = 1350;
   var ZINE_TILTS = ["-0.85deg", "0.55deg", "-0.45deg", "0.65deg", "-0.55deg"];
+  var ES_SHORT_WEEKDAYS = ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"];
 
   var s7PeakCenterX = null;
 
@@ -29,13 +33,14 @@
     if (count === 1) {
       return {
         editionLabel: "EDICIÓN INDIVIDUAL",
-        s2Kicker: "02 / EL GRAN TOTAL",
+        s2Kicker: "03 / EL GRAN TOTAL",
         s1Subtitle: meta.is_all_time
           ? "Todo tu historial en tickets, cafés y cuentas claras."
           : "Tu año en tickets, cafés y cuentas claras.",
         s2Lead: meta.is_all_time
           ? "En todo este tiempo registraste"
           : "Este año registraste",
+        archetypeKicker: "TU ARQUETIPO",
         sealTop: "• TICKET OFICIAL •",
         sealCanvasTop: "TICKET",
         ticketHeader: "TICKET OFICIAL",
@@ -46,13 +51,14 @@
     if (count === 2) {
       return {
         editionLabel: "EDICIÓN PAREJA",
-        s2Kicker: "02 / ENTRE LOS DOS",
+        s2Kicker: "03 / ENTRE LOS DOS",
         s1Subtitle: meta.is_all_time
           ? "Todo vuestro historial en tickets, cafés compartidos y cuentas claras."
           : "Vuestro año en tickets, cafés compartidos y cuentas claras.",
         s2Lead: meta.is_all_time
           ? "En todo este tiempo movisteis juntos"
           : "Este año movisteis juntos",
+        archetypeKicker: "VUESTRO ARQUETIPO",
         sealTop: "• PAREJA OFICIAL •",
         sealCanvasTop: "PAREJA",
         ticketHeader: "TICKET OFICIAL DE PAREJA",
@@ -62,19 +68,35 @@
     }
     return {
       editionLabel: count > 2 ? "EDICIÓN GRUPO (" + count + ")" : "EDICIÓN GRUPO",
-      s2Kicker: count > 2 ? "02 / ENTRE LOS " + count : "02 / ENTRE TODOS",
+      s2Kicker: count > 2 ? "03 / ENTRE LOS " + count : "03 / ENTRE TODOS",
       s1Subtitle: meta.is_all_time
         ? "Todo vuestro historial en tickets, planes compartidos y cuentas claras."
         : "Vuestro año en tickets, planes compartidos y cuentas claras.",
       s2Lead: meta.is_all_time
         ? "En todo este tiempo movisteis juntos"
         : "Este año movisteis juntos",
+      archetypeKicker: "VUESTRO ARQUETIPO",
       sealTop: "• GRUPO OFICIAL •",
       sealCanvasTop: "GRUPO",
       ticketHeader: "TICKET OFICIAL DE GRUPO",
       footerTag: "HECHO CON ♥ EN GRUPO",
       canvasWatermark: "TRICOUNT WRAPPED · EDICIÓN GRUPO"
     };
+  }
+
+  function getSpanishShortWeekday(isoDate) {
+    if (!isoDate) {
+      return "";
+    }
+    var match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(isoDate));
+    if (!match) {
+      return "";
+    }
+    var dt = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    if (isNaN(dt.getTime())) {
+      return "";
+    }
+    return ES_SHORT_WEEKDAYS[dt.getDay()] || "";
   }
 
   function getMonthYear(m) {
@@ -400,7 +422,236 @@
   }
 
   /* ------------------------------------------------------------------------
-     Slide 2 (DARK): The Grand Total
+     Slide 2 (DARK): The First Expense — Archival Typewriter Proof Slip
+     ------------------------------------------------------------------------ */
+
+  function renderSlideFirstExpense(ctx) {
+    var first = ctx.firstExpense || null;
+    var meta = ctx.meta || {};
+    var helpers = ctx.helpers;
+    var participants = Array.isArray(meta.participants) ? meta.participants : [];
+    var isSolo = participants.length <= 1;
+
+    var dateEl = document.getElementById("s-first-date");
+    var dayTagEl = document.getElementById("s-first-day-tag");
+    var typedEl = document.getElementById("s-first-typed");
+    var amountEl = document.getElementById("s-first-amount");
+    var payerEl = document.getElementById("s-first-payer");
+    var catEl = document.getElementById("s-first-category");
+    var splitEl = document.getElementById("s-first-split-note");
+
+    if (!first) {
+      if (dateEl) {
+        dateEl.textContent = "El primer registro que abrió este periodo.";
+      }
+      if (dayTagEl) {
+        dayTagEl.textContent = "ARCHIVO #01";
+      }
+      if (typedEl) {
+        typedEl.textContent = "Sin registro inaugural";
+      }
+      if (amountEl) {
+        amountEl.textContent = helpers.formatCurrency(0, meta.currency_symbol || "€");
+      }
+      if (payerEl) {
+        payerEl.textContent = "";
+        payerEl.classList.add("is-hidden");
+      }
+      if (catEl) {
+        catEl.textContent = "";
+        catEl.classList.add("is-hidden");
+      }
+      if (splitEl) {
+        splitEl.textContent = "Cuando registres el primer ticket, aparecerá aquí.";
+      }
+      return;
+    }
+
+    if (dateEl) {
+      var longDate = first.date_long_formatted || first.date_formatted || first.date || "";
+      if (meta.is_all_time) {
+        dateEl.textContent = isSolo
+          ? "El " + longDate + " abriste este historial."
+          : "El " + longDate + " abristeis este historial.";
+      } else {
+        dateEl.textContent = "El " + longDate + " se estrenó el marcador.";
+      }
+    }
+    if (dayTagEl) {
+      var weekday = getSpanishShortWeekday(first.date);
+      var dayNum = Number(first.days_into_year || 1);
+      dayTagEl.textContent = (weekday ? weekday + " · " : "") + "DÍA #" + String(dayNum);
+    }
+    if (typedEl) {
+      typedEl.textContent = first.description || "Primer gasto del periodo";
+    }
+    if (amountEl) {
+      amountEl.textContent =
+        first.amount_formatted || helpers.formatCurrency(first.amount || 0, meta.currency_symbol || "€");
+    }
+    if (payerEl) {
+      payerEl.classList.remove("is-hidden");
+      payerEl.textContent = "PAGÓ " + (first.payer_name || "PARTICIPANTE");
+    }
+    if (catEl) {
+      catEl.classList.remove("is-hidden");
+      catEl.textContent = first.category || "OTRO";
+    }
+    if (splitEl) {
+      if (Array.isArray(first.participants) && first.participants.length >= 2) {
+        splitEl.textContent =
+          "Repartido entre " + helpers.joinParticipants(first.participants) + ".";
+      } else if (isSolo) {
+        splitEl.textContent = "Tu primer apunte registrado en este periodo.";
+      } else {
+        splitEl.textContent = "Un ticket inaugural que dio el pistoletazo de salida.";
+      }
+    }
+  }
+
+  function animateSlideFirstExpense(ctx) {
+    var slideEl = ctx.slides[1];
+    var gsapLib = ctx.gsap;
+    var DrawSVG = ctx.plugins.DrawSVGPlugin;
+    var typedEl = document.getElementById("s-first-typed");
+    var cursorEl = document.getElementById("s-first-cursor");
+    var text =
+      (ctx.firstExpense && ctx.firstExpense.description) ||
+      (ctx.firstExpense ? "Primer gasto del periodo" : "Sin registro inaugural");
+
+    if (!slideEl) {
+      return;
+    }
+
+    if (!gsapLib) {
+      if (ctx.patterns && typeof ctx.patterns.typewrite === "function") {
+        ctx.patterns.typewrite(typedEl, {
+          text: text,
+          cursorEl: cursorEl,
+          delayMs: 360,
+          targetDurationMs: 1450,
+          sound: true,
+          soundEvery: 2
+        });
+      }
+      return;
+    }
+
+    var inkPath = slideEl.querySelector(".art-first-lines .ink-draw-path");
+    var marks = slideEl.querySelector(".art-first-marks");
+    var kickerEl = document.getElementById("s-first-kicker");
+    var headingEl = document.getElementById("s-first-heading");
+    var dateEl = document.getElementById("s-first-date");
+    var cardEl = document.getElementById("s-first-card");
+    var stampEl = slideEl.querySelector(".first-slip-stamp");
+    var ledgerEl = slideEl.querySelector(".first-slip-ledger");
+    var footnoteEl = slideEl.querySelector(".first-footnote");
+
+    gsapLib.set(
+      [inkPath, marks, kickerEl, headingEl, dateEl, cardEl, stampEl, ledgerEl, footnoteEl],
+      { clearProps: "all" }
+    );
+
+    if (ctx.helpers.isReducedMotion()) {
+      if (ctx.patterns && typeof ctx.patterns.typewrite === "function") {
+        ctx.patterns.typewrite(typedEl, {
+          text: text,
+          cursorEl: cursorEl,
+          sound: false
+        });
+      }
+      return;
+    }
+
+    var tl = gsapLib.timeline();
+
+    if (inkPath && DrawSVG) {
+      tl.fromTo(
+        inkPath,
+        { drawSVG: "0%" },
+        { drawSVG: "100%", duration: 1.15, ease: "power2.inOut" },
+        0.02
+      );
+    }
+
+    if (marks) {
+      tl.from(
+        marks,
+        { opacity: 0, scale: 0.5, transformOrigin: "50% 50%", duration: 0.44, ease: "back.out(2)" },
+        0.08
+      );
+    }
+
+    if (kickerEl) {
+      tl.from(
+        kickerEl,
+        { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.4, ease: ctx.eases.editorial },
+        0.04
+      );
+    }
+
+    if (headingEl) {
+      var headingSplit = ctx.player.registerSplit(headingEl, {
+        type: "words",
+        mask: "words",
+        aria: "auto"
+      });
+      if (headingSplit && headingSplit.words.length) {
+        tl.from(
+          headingSplit.words,
+          { yPercent: 118, opacity: 0, duration: 0.5, stagger: 0.055, ease: ctx.eases.editorial },
+          0.1
+        );
+      } else {
+        tl.from(headingEl, { y: 16, opacity: 0, duration: 0.45, ease: ctx.eases.editorial }, 0.1);
+      }
+    }
+
+    if (dateEl) {
+      tl.from(dateEl, { y: 10, opacity: 0, duration: 0.4, ease: ctx.eases.editorial }, 0.2);
+    }
+
+    if (cardEl) {
+      tl.from(
+        cardEl,
+        { y: 24, scale: 0.94, rotation: -1.1, opacity: 0, duration: 0.5, ease: ctx.eases.cardPop },
+        0.24
+      );
+    }
+
+    if (stampEl) {
+      tl.from(
+        stampEl,
+        { scale: 1.55, rotation: -8, opacity: 0, duration: 0.38, ease: ctx.eases.stamp },
+        0.38
+      );
+    }
+
+    if (ctx.patterns && typeof ctx.patterns.typewrite === "function") {
+      ctx.patterns.typewrite(typedEl, {
+        text: text,
+        cursorEl: cursorEl,
+        targetDurationMs: 1450,
+        sound: true,
+        soundEvery: 2,
+        timeline: tl,
+        position: 0.46
+      });
+    }
+
+    if (ledgerEl) {
+      tl.from(ledgerEl, { y: 12, opacity: 0, duration: 0.44, ease: ctx.eases.editorial }, 0.56);
+    }
+
+    if (footnoteEl) {
+      tl.from(footnoteEl, { y: 12, opacity: 0, duration: 0.42, ease: ctx.eases.editorial }, 0.78);
+    }
+
+    ctx.player.setActiveTimeline(tl);
+  }
+
+  /* ------------------------------------------------------------------------
+     Slide 3 (DARK): The Grand Total
      ------------------------------------------------------------------------ */
 
   function renderSlide2Totals(ctx) {
@@ -448,7 +699,7 @@
   }
 
   function animateSlide2TotalsGsap(ctx) {
-    var slideEl = ctx.slides[1];
+    var slideEl = ctx.slides[2];
     var gsapLib = ctx.gsap;
     var DrawSVG = ctx.plugins.DrawSVGPlugin;
     var helpers = ctx.helpers;
@@ -1045,7 +1296,7 @@
   }
 
   function startSlide3SuspenseGsap(ctx) {
-    var slideEl = ctx.slides[2];
+    var slideEl = ctx.slides[3];
     var gsapLib = ctx.gsap;
     var DrawSVG = ctx.plugins.DrawSVGPlugin;
     var helpers = ctx.helpers;
@@ -1577,7 +1828,7 @@
   }
 
   function startSlide4SuspenseGsap(ctx) {
-    var slideEl = ctx.slides[3];
+    var slideEl = ctx.slides[4];
     var gsapLib = ctx.gsap;
     var helpers = ctx.helpers;
     var suspenseEl = document.getElementById("s4-suspense");
@@ -1891,7 +2142,7 @@
   }
 
   function animateSlide5MicroGsap(ctx) {
-    var slideEl = ctx.slides[4];
+    var slideEl = ctx.slides[5];
     var gsapLib = ctx.gsap;
     var DrawSVG = ctx.plugins.DrawSVGPlugin;
     if (!slideEl || !gsapLib) {
@@ -2092,7 +2343,7 @@
   }
 
   function animateSlide6ClassicsGsap(ctx) {
-    var slideEl = ctx.slides[5];
+    var slideEl = ctx.slides[6];
     var gsapLib = ctx.gsap;
     if (!slideEl || !gsapLib) {
       return;
@@ -2224,7 +2475,7 @@
       Boolean(monthly.is_multi_year) || distinctYears.length > 1 || months.length > 12;
 
     if (kickerEl) {
-      kickerEl.textContent = meta.is_all_time ? "07 / RITMO HISTÓRICO" : "07 / RITMO DEL AÑO";
+      kickerEl.textContent = meta.is_all_time ? "08 / RITMO HISTÓRICO" : "08 / RITMO DEL AÑO";
     }
 
     var peakLabel = formatMonthLabel(peakMonth, isMultiYear);
@@ -2681,7 +2932,7 @@
   }
 
   function animateSlide7RhythmGsap(ctx) {
-    var slideEl = ctx.slides[6];
+    var slideEl = ctx.slides[7];
     var gsapLib = ctx.gsap;
     var DrawSVG = ctx.plugins.DrawSVGPlugin;
     if (!slideEl || !gsapLib) {
@@ -2851,7 +3102,278 @@
   }
 
   /* ------------------------------------------------------------------------
-     Slide 8 (DARK): Thermal Shopping Receipt & Retro Stamp
+     Slide 9 (DARK): Daily Consistency — 12 Cascading Mini-Calendars
+     ------------------------------------------------------------------------ */
+
+  function renderSlideCalendar(ctx) {
+    var cal = ctx.calendar || null;
+    var meta = ctx.meta || {};
+    var isSolo = Array.isArray(meta.participants) && meta.participants.length <= 1;
+    var headingEl = document.getElementById("s-cal-heading");
+    var activeDaysEl = document.getElementById("s-cal-active-days");
+    var streakDaysEl = document.getElementById("s-cal-streak-days");
+    var mountEl = document.getElementById("s-cal-mount");
+    var readoutEl = document.getElementById("s-cal-readout");
+
+    if (headingEl) {
+      headingEl.textContent = isSolo ? "Tu mapa de actividad" : "Vuestro mapa de actividad";
+    }
+
+    if (!cal) {
+      if (activeDaysEl) {
+        activeDaysEl.textContent = "0";
+      }
+      if (streakDaysEl) {
+        streakDaysEl.textContent = "0";
+      }
+      if (mountEl) {
+        mountEl.innerHTML = "";
+        var emptyNote = document.createElement("p");
+        emptyNote.className = "cal-empty-note";
+        emptyNote.textContent = "Sin días registrados para mostrar el calendario.";
+        mountEl.appendChild(emptyNote);
+      }
+      if (readoutEl) {
+        readoutEl.textContent = "";
+      }
+      return;
+    }
+
+    if (activeDaysEl) {
+      var activeVal = Number(cal.display_year_active_days || cal.active_days || 0);
+      activeDaysEl.setAttribute("data-count", String(activeVal));
+      activeDaysEl.setAttribute("data-count-format", "number");
+      activeDaysEl.setAttribute("data-count-duration", "820");
+      activeDaysEl.setAttribute("data-count-delay", "180");
+      activeDaysEl.textContent = ctx.helpers.formatSpanishNumber(activeVal, 0);
+    }
+
+    if (streakDaysEl) {
+      var streakVal = Number((cal.longest_streak && cal.longest_streak.days) || 0);
+      streakDaysEl.setAttribute("data-count", String(streakVal));
+      streakDaysEl.setAttribute("data-count-format", "number");
+      streakDaysEl.setAttribute("data-count-duration", "820");
+      streakDaysEl.setAttribute("data-count-delay", "260");
+      streakDaysEl.textContent = ctx.helpers.formatSpanishNumber(streakVal, 0);
+    }
+
+    if (readoutEl) {
+      if (cal.busiest_day) {
+        readoutEl.textContent =
+          "PULSA UN DÍA · PICO: " +
+          String(cal.busiest_day.date_formatted || "").toUpperCase() +
+          " (" +
+          String(cal.busiest_day.total_formatted || "") +
+          ")";
+      } else {
+        readoutEl.textContent = "PULSA CUALQUIER DÍA CON COLOR PARA VER EL DETALLE.";
+      }
+    }
+
+    if (mountEl && ctx.patterns && typeof ctx.patterns.renderMiniCalendars === "function") {
+      ctx.patterns.renderMiniCalendars(mountEl, cal, {
+        interactive: true,
+        readoutEl: readoutEl,
+        showCaption: true
+      });
+    }
+  }
+
+  function animateSlideCalendar(ctx) {
+    var slideEl = ctx.slides[8];
+    var gsapLib = ctx.gsap;
+    var DrawSVG = ctx.plugins.DrawSVGPlugin;
+    var mountEl = document.getElementById("s-cal-mount");
+    if (!slideEl) {
+      return;
+    }
+
+    if (!gsapLib) {
+      if (mountEl && ctx.patterns && typeof ctx.patterns.animateMiniCalendars === "function") {
+        ctx.patterns.animateMiniCalendars(mountEl);
+      }
+      return;
+    }
+
+    var cornerRings = slideEl.querySelectorAll(".art-cal-corner circle");
+    var marks = slideEl.querySelector(".art-cal-marks");
+    var kickerEl = document.getElementById("s-cal-kicker");
+    var headingEl = document.getElementById("s-cal-heading");
+    var kpiPair = slideEl.querySelector(".cal-kpi-pair");
+    var frameEl = slideEl.querySelector(".cal-editorial-frame");
+    var legendRow = slideEl.querySelector(".cal-legend-row");
+    var readoutBox = slideEl.querySelector(".cal-readout-box");
+
+    gsapLib.set([marks, kickerEl, headingEl, kpiPair, frameEl, legendRow, readoutBox], {
+      clearProps: "all"
+    });
+    gsapLib.set(cornerRings, { clearProps: "all" });
+
+    if (ctx.helpers.isReducedMotion()) {
+      if (mountEl && ctx.patterns && typeof ctx.patterns.animateMiniCalendars === "function") {
+        ctx.patterns.animateMiniCalendars(mountEl);
+      }
+      return;
+    }
+
+    var tl = gsapLib.timeline();
+
+    if (cornerRings.length) {
+      if (DrawSVG) {
+        tl.fromTo(
+          cornerRings,
+          { drawSVG: "0%" },
+          { drawSVG: "100%", duration: 0.9, stagger: 0.07, ease: "power2.out" },
+          0
+        );
+      } else {
+        tl.from(
+          cornerRings,
+          { scale: 0.7, opacity: 0, duration: 0.65, stagger: 0.06, ease: ctx.eases.editorial },
+          0
+        );
+      }
+    }
+
+    if (marks) {
+      tl.from(marks, { opacity: 0, duration: 0.4, ease: ctx.eases.editorial }, 0.06);
+    }
+
+    if (kickerEl) {
+      tl.from(
+        kickerEl,
+        { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.4, ease: ctx.eases.editorial },
+        0.04
+      );
+    }
+
+    if (headingEl) {
+      var headingSplit = ctx.player.registerSplit(headingEl, {
+        type: "words",
+        mask: "words",
+        aria: "auto"
+      });
+      if (headingSplit && headingSplit.words.length) {
+        tl.from(
+          headingSplit.words,
+          { yPercent: 118, opacity: 0, duration: 0.46, stagger: 0.05, ease: ctx.eases.editorial },
+          0.08
+        );
+      } else {
+        tl.from(headingEl, { y: 14, opacity: 0, duration: 0.42, ease: ctx.eases.editorial }, 0.08);
+      }
+    }
+
+    if (kpiPair) {
+      tl.from(kpiPair, { y: 12, opacity: 0, duration: 0.42, ease: ctx.eases.editorial }, 0.14);
+    }
+
+    if (frameEl) {
+      tl.from(frameEl, { y: 16, opacity: 0, duration: 0.44, ease: ctx.eases.editorial }, 0.18);
+    }
+
+    if (mountEl && ctx.patterns && typeof ctx.patterns.animateMiniCalendars === "function") {
+      ctx.patterns.animateMiniCalendars(mountEl, {
+        timeline: tl,
+        position: 0.24,
+        monthStagger: 0.06,
+        dayStagger: 0.0038,
+        pulseStreak: true
+      });
+    }
+
+    if (legendRow) {
+      tl.from(legendRow, { y: 8, opacity: 0, duration: 0.36, ease: ctx.eases.editorial }, 0.46);
+    }
+
+    if (readoutBox) {
+      tl.from(readoutBox, { y: 8, opacity: 0, duration: 0.38, ease: ctx.eases.editorial }, 0.56);
+    }
+
+    ctx.player.setActiveTimeline(tl);
+  }
+
+  /* ------------------------------------------------------------------------
+     Slide 10 (LIGHT): Financial Personality — 2026 Editorial Op-Art Specimen
+     ------------------------------------------------------------------------ */
+
+  function renderSlidePersonality(ctx) {
+    var mountEl = document.getElementById("s-persona-mount");
+    if (mountEl && ctx.patterns && typeof ctx.patterns.renderPersonality === "function") {
+      ctx.patterns.renderPersonality(mountEl, ctx.personality, {
+        kicker: "10 / PERSONALIDAD FINANCIERA"
+      });
+    }
+  }
+
+  function animateSlidePersonality(ctx) {
+    var slideEl = ctx.slides[9];
+    var gsapLib = ctx.gsap;
+    var DrawSVG = ctx.plugins.DrawSVGPlugin;
+    var mountEl = document.getElementById("s-persona-mount");
+    if (!slideEl) {
+      return;
+    }
+
+    if (!gsapLib) {
+      if (mountEl && ctx.patterns && typeof ctx.patterns.animatePersonality === "function") {
+        ctx.patterns.animatePersonality(mountEl);
+      }
+      return;
+    }
+
+    var inkPath = slideEl.querySelector(".art-persona-lines .ink-draw-path");
+    var marks = slideEl.querySelector(".art-persona-marks");
+    var shellEl = mountEl ? mountEl.querySelector(".tw-persona-shell") : null;
+
+    gsapLib.set([inkPath, marks, shellEl], { clearProps: "all" });
+
+    if (ctx.helpers.isReducedMotion()) {
+      if (mountEl && ctx.patterns && typeof ctx.patterns.animatePersonality === "function") {
+        ctx.patterns.animatePersonality(mountEl);
+      }
+      return;
+    }
+
+    var tl = gsapLib.timeline();
+
+    if (inkPath && DrawSVG) {
+      tl.fromTo(
+        inkPath,
+        { drawSVG: "0%" },
+        { drawSVG: "100%", duration: 1.05, ease: "power2.inOut" },
+        0.02
+      );
+    }
+
+    if (marks) {
+      tl.from(
+        marks,
+        { opacity: 0, scale: 0.5, transformOrigin: "50% 50%", duration: 0.42, ease: "back.out(2)" },
+        0.06
+      );
+    }
+
+    if (shellEl) {
+      tl.from(
+        shellEl,
+        { y: 18, scale: 0.96, opacity: 0, duration: 0.46, ease: ctx.eases.cardPop },
+        0.08
+      );
+    }
+
+    if (mountEl && ctx.patterns && typeof ctx.patterns.animatePersonality === "function") {
+      ctx.patterns.animatePersonality(mountEl, {
+        timeline: tl,
+        position: 0.16
+      });
+    }
+
+    ctx.player.setActiveTimeline(tl);
+  }
+
+  /* ------------------------------------------------------------------------
+     Slide 11 (DARK): Thermal Shopping Receipt & Retro Stamp
      ------------------------------------------------------------------------ */
 
   function renderSlide8Summary(ctx) {
@@ -2863,6 +3385,7 @@
     var titleEl = document.getElementById("s8-title");
     var participantsEl = document.getElementById("s8-participants");
     var sealTopEl = document.getElementById("s8-seal-top");
+    var archKickerEl = document.getElementById("s8-archetype-kicker");
     var archTitleEl = document.getElementById("s8-archetype-title");
     var archSubEl = document.getElementById("s8-archetype-subtitle");
     var highlightsEl = document.getElementById("s8-highlights");
@@ -2882,6 +3405,15 @@
     }
     if (sealTopEl) {
       sealTopEl.textContent = copy.sealTop;
+    }
+    if (archKickerEl) {
+      var personaCode =
+        ctx.personality && typeof ctx.personality.code === "string" && ctx.personality.code
+          ? ctx.personality.code
+          : "";
+      archKickerEl.textContent = personaCode
+        ? copy.archetypeKicker + " · " + personaCode
+        : copy.archetypeKicker;
     }
     if (archTitleEl) {
       archTitleEl.textContent = summary.archetype_title || "Equipo Imparable";
@@ -2944,7 +3476,7 @@
   }
 
   function animateSlide8SummaryGsap(ctx) {
-    var slideEl = ctx.slides[7];
+    var slideEl = ctx.slides[10];
     var gsapLib = ctx.gsap;
     var footerDownloadWrap = ctx.elements.footerDownloadWrap;
     if (!slideEl || !gsapLib) {
@@ -3267,10 +3799,17 @@
 
     var copyX = innerX + 210;
     var copyW = innerW - 210;
+    var personaCodeCanvas =
+      ctx.personality && typeof ctx.personality.code === "string" && ctx.personality.code
+        ? ctx.personality.code
+        : "";
+    var archKickerCanvas = personaCodeCanvas
+      ? copy.archetypeKicker + " · " + personaCodeCanvas
+      : copy.archetypeKicker;
     canvasCtx.textAlign = "left";
     canvasCtx.font = "700 20px " + monoFont;
     canvasCtx.fillStyle = "#C83517";
-    canvasCtx.fillText("VUESTRO ARQUETIPO", copyX, cursorY + 30);
+    canvasCtx.fillText(archKickerCanvas, copyX, cursorY + 30);
 
     canvasCtx.font = "900 38px " + displayFont;
     canvasCtx.fillStyle = "#1B1A17";
@@ -3569,8 +4108,18 @@
         onEnter: animateSlide1CoverGsap
       },
       {
-        id: "totals",
+        id: "first-expense",
         num: "02",
+        name: "El primer ticket",
+        light: false,
+        durationMs: FIRST_SLIDE_DURATION_MS,
+        audioEnergy: 1,
+        backdrop: ["#df3b19", "#2a2723"],
+        onEnter: animateSlideFirstExpense
+      },
+      {
+        id: "totals",
+        num: "03",
         name: "El gran total",
         light: false,
         durationMs: SLIDE_DURATION_MS,
@@ -3580,7 +4129,7 @@
       },
       {
         id: "rivalry",
-        num: "03",
+        num: "04",
         name: "El gran duelo",
         light: true,
         durationMs: SUSPENSE_SLIDE_DURATION_MS,
@@ -3590,7 +4139,7 @@
       },
       {
         id: "epic",
-        num: "04",
+        num: "05",
         name: "El capricho del año",
         light: false,
         durationMs: SUSPENSE_SLIDE_DURATION_MS,
@@ -3600,7 +4149,7 @@
       },
       {
         id: "micro",
-        num: "05",
+        num: "06",
         name: "El micro-gasto",
         light: true,
         durationMs: SLIDE_DURATION_MS,
@@ -3610,7 +4159,7 @@
       },
       {
         id: "classics",
-        num: "06",
+        num: "07",
         name: "Vuestro ADN de gastos",
         light: false,
         durationMs: SLIDE_DURATION_MS,
@@ -3623,7 +4172,7 @@
       },
       {
         id: "rhythm",
-        num: "07",
+        num: "08",
         name: "Ritmo del año",
         light: true,
         durationMs: SLIDE_DURATION_MS,
@@ -3635,8 +4184,29 @@
         }
       },
       {
+        id: "calendar",
+        num: "09",
+        name: "Constancia diaria",
+        light: false,
+        durationMs: CALENDAR_SLIDE_DURATION_MS,
+        audioEnergy: 2,
+        backdrop: ["#8585e8", "#2d2a3d"],
+        onEnter: animateSlideCalendar
+      },
+      {
+        id: "personality",
+        num: "10",
+        name: "Personalidad financiera",
+        light: true,
+        durationMs: PERSONALITY_SLIDE_DURATION_MS,
+        audioEnergy: 3,
+        audioCue: "sparkle",
+        backdrop: ["#df3b19", "#d8cbb0"],
+        onEnter: animateSlidePersonality
+      },
+      {
         id: "summary",
-        num: "08",
+        num: "11",
         name: "El ticket final",
         light: false,
         durationMs: SLIDE_DURATION_MS,
@@ -3647,10 +4217,10 @@
     ],
     getChapterName: function (index, defaultName, ctx) {
       if (ctx && ctx.meta && ctx.meta.is_all_time) {
-        if (index === 3) {
+        if (index === 4) {
           return "El gran capricho";
         }
-        if (index === 6) {
+        if (index === 7) {
           return "Ritmo mes a mes";
         }
       }
@@ -3658,12 +4228,15 @@
     },
     mount: function (ctx) {
       renderSlide1Cover(ctx);
+      renderSlideFirstExpense(ctx);
       renderSlide2Totals(ctx);
       renderSlide3Rivalry(ctx);
       renderSlide4Epic(ctx);
       renderSlide5Micro(ctx);
       renderSlide6Categories(ctx, 200);
       renderSlide7Rhythm(ctx);
+      renderSlideCalendar(ctx);
+      renderSlidePersonality(ctx);
       renderSlide8Summary(ctx);
     },
     onExportPng: exportPosterPng,
