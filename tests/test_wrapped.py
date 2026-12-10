@@ -1541,9 +1541,24 @@ class TestMockAndRendererAndCli(unittest.TestCase):
         self.assertEqual(embedded["meta"]["schema_version"], REPORT_SCHEMA_VERSION)
         return embedded
 
+    def _strip_embedded_report_json(self, html_text: str) -> str:
+        """Remove the embedded #wrapped-data JSON block before scanning HTML/CSS/JS shell."""
+        return re.sub(
+            r'<script\s+id=["\']wrapped-data["\']\s+type=["\']application/json["\']>.*?</script>',
+            "",
+            html_text,
+            flags=re.DOTALL | re.IGNORECASE,
+        )
+
     def _assert_theme_agnostic_shell(self, html_text: str) -> None:
         """Verify shared theme-agnostic shell contracts and strict offline compliance."""
         self._assert_html_is_strictly_offline(html_text)
+        shell_only = self._strip_embedded_report_json(html_text)
+        self.assertNotRegex(
+            shell_only,
+            re.compile(r"<audio\b", re.IGNORECASE),
+            msg="Rendered HTML must synthesize audio procedurally without <audio> tags",
+        )
         self.assertIn("<style>", html_text)
         self.assertIn("<script>", html_text)
         self.assertIn(
@@ -1557,6 +1572,12 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             'id="progress-bars"',
             'id="chapter-drawer"',
             'id="story-footer"',
+            'id="btn-sound"',
+            'id="icon-sound-on"',
+            'id="icon-sound-off"',
+            'id="pause-badge"',
+            'id="btn-stage-prev"',
+            'id="btn-stage-next"',
             "TricountPlayer",
         ):
             self.assertIn(required_hook, html_text)
@@ -1894,6 +1915,107 @@ class TestMockAndRendererAndCli(unittest.TestCase):
         # Theme declared vendor_js=[] so vendored GSAP UMD bundle must not be inlined.
         self.assertEqual(len(re.findall(r"<script>", html_text)), 2)
         self.assertNotIn("GreenSock", html_text)
+
+    def _assert_procedural_audio_contract(self, html_text: str) -> None:
+        """Verify TricountPlayer procedural Web Audio API and mute query-param contracts."""
+        self._assert_theme_agnostic_shell(html_text)
+        shell_only = self._strip_embedded_report_json(html_text)
+        self.assertNotRegex(shell_only, re.compile(r"<audio\b", re.IGNORECASE))
+
+        for audio_hook in (
+            "AudioContext",
+            "setEnergy",
+            "playCue",
+            "stopCues",
+            "unlock",
+            "toggle",
+            "setMuted",
+            "isSupported",
+            "isMuted",
+            "isPlaying",
+            "audioEnergy",
+            "audioCue",
+            "location.search",
+        ):
+            self.assertIn(audio_hook, shell_only)
+
+        self.assertRegex(shell_only, re.compile(r"\bmute\b"))
+        self.assertRegex(shell_only, re.compile(r"\bsound\b"))
+        self.assertRegex(shell_only, re.compile(r"\baudio\b"))
+
+    def test_procedural_web_audio_and_shell_controls_contract(self) -> None:
+        """Verify shared shell controls and procedural Web Audio hooks across bundled and custom themes."""
+        report = build_wrapped_report(generate_mock_tricount(year=2026, seed=42), year=2026)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+
+            # 1. Bundled 2026-op-art theme keeps 3 inline <script> tags and full offline audio hooks.
+            op_art_path = tmp_root / "op_art_audio.html"
+            render_wrapped_html(report, op_art_path, theme="2026-op-art")
+            op_art_html = op_art_path.read_text(encoding="utf-8")
+            self._assert_procedural_audio_contract(op_art_html)
+            self.assertEqual(len(re.findall(r"<script>", op_art_html)), 3)
+
+            # 2. Custom 3-slide theme with vendor_js=[] keeps 2 inline <script> tags with declarative audio metadata.
+            custom_templates = tmp_root / "templates"
+            custom_templates.mkdir()
+            for shared_file in ("shell.html", "shell.css", "player.js"):
+                shutil.copy2(DEFAULT_TEMPLATES_DIR / shared_file, custom_templates / shared_file)
+
+            mini_dir = custom_templates / "themes" / "audio-mini-3"
+            mini_dir.mkdir(parents=True)
+            (mini_dir / "theme.json").write_text(
+                json.dumps(
+                    {
+                        "id": "audio-mini-3",
+                        "name": "Audio Mini Three",
+                        "year": 2027,
+                        "description": "Minimal 3-slide theme testing declarative audioEnergy and audioCue.",
+                        "template": "slides.html",
+                        "css": "theme.css",
+                        "js": "theme.js",
+                        "vendor_js": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (mini_dir / "slides.html").write_text(
+                '{% extends "shell.html" %}\n'
+                "{% block theme_slides %}\n"
+                '<article class="slide" data-slide="0"><h1>Portada</h1></article>\n'
+                '<article class="slide" data-slide="1"><h2>Totales</h2></article>\n'
+                '<article class="slide" data-slide="2"><h2>Cierre</h2></article>\n'
+                "{% endblock %}\n",
+                encoding="utf-8",
+            )
+            (mini_dir / "theme.css").write_text(".audio-mini-marker { color: inherit; }\n", encoding="utf-8")
+            (mini_dir / "theme.js").write_text(
+                "(function () {\n"
+                "  window.TricountPlayer.registerTheme({\n"
+                '    id: "audio-mini-3",\n'
+                "    slides: [\n"
+                '      { id: "cover", num: "01", name: "Portada", light: true, audioEnergy: 1 },\n'
+                '      { id: "totals", num: "02", name: "Totales", light: false, audioEnergy: 3, audioCue: "impact" },\n'
+                '      { id: "summary", num: "03", name: "Cierre", light: true, audioEnergy: 1, audioCue: "sparkle" }\n'
+                "    ],\n"
+                "    mount: function () {}\n"
+                "  });\n"
+                "})();\n",
+                encoding="utf-8",
+            )
+
+            custom_path = tmp_root / "audio_mini_3.html"
+            render_wrapped_html(
+                report,
+                custom_path,
+                templates_dir=custom_templates,
+                theme="audio-mini-3",
+            )
+            custom_html = custom_path.read_text(encoding="utf-8")
+            self._assert_procedural_audio_contract(custom_html)
+            self.assertEqual(len(re.findall(r"<script>", custom_html)), 2)
+            self.assertNotIn("GreenSock", custom_html)
 
     def test_renderer_escapes_script_closing_tags(self) -> None:
         """Verify </script> inside expense descriptions cannot break embedded JSON."""

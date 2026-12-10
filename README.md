@@ -12,7 +12,7 @@ A Python CLI that fetches shared expenses from a public **Tricount**, computes y
 
 ## What's Inside the Wrapped
 
-The output is a single offline HTML file with zero external dependencies or network requests, presenting **8 interactive stories** (with Spanish story copy) choreographed with vendored offline **GSAP 3** (`SplitText`, `DrawSVG`, `CustomEase`):
+The output is a single offline HTML file with zero external dependencies or network requests, presenting **8 interactive stories** (with Spanish story copy) choreographed with vendored offline **GSAP 3** (`SplitText`, `DrawSVG`, `CustomEase`) and a **100% offline procedural Web Audio API soundtrack** (synthesized locally with zero audio files or `<audio>` tags, adapting energy and cues across stories and supporting `?mute=1` on launch):
 
 1. **Cover** — Tricount title, selected period, and participants.
 2. **The Big Total** — Total amount spent with an animated counter, expense count, average ticket, and a relatable fun comparison.
@@ -24,8 +24,10 @@ The output is a single offline HTML file with zero external dependencies or netw
 8. **Thermal Receipt Summary & PNG Export** — Group/couple archetype, key period highlights, net balance summary, and one-click local PNG summary card download powered by HTML Canvas.
 
 ### Player Controls
-- **Touch / Mouse**: tap the left 30% to go back, the right 70% to advance, and press-and-hold to pause (freezing both the progress bar and active GSAP timeline).
-- **Keyboard**: `←` (previous), `→` (next), and `Space` (pause / resume).
+- **Touch / Mouse**: tap the left 30% to go back, the right 70% to advance, and press-and-hold to pause (freezing both the progress bar and active GSAP timeline while showing the `EN PAUSA` indicator).
+- **Desktop Side Navigation**: external left/right arrows (`←` / `→`) flanking the story frame on desktop viewports for one-click navigation outside the canvas.
+- **Keyboard**: `←` (previous), `→` (next), `Space` or `P` (pause / resume with the `EN PAUSA` indicator), and `M` (mute / unmute audio).
+- **Procedural Soundtrack**: synthesized 100% offline via the Web Audio API; unlocks on first interaction, toggles via the header **sound button** or `M`, and starts muted when opened with `?mute=1` (or `?mute`, `?sound=0`, `?audio=0`).
 
 ---
 
@@ -168,7 +170,7 @@ TricountWrapped/
 ├── templates/
 │   ├── shell.html              # Theme-agnostic story shell & progress bar
 │   ├── shell.css               # Shared player chrome & responsive layout
-│   ├── player.js               # Shared TricountPlayer (touch, keyboard, pause/resume)
+│   ├── player.js               # Shared TricountPlayer (touch, keyboard, pause/resume, Web Audio)
 │   ├── themes/
 │   │   └── 2026-op-art/        # Editorial Op-Art & Retro Receipt theme (slides, CSS, JS, manifest)
 │   └── vendor/                 # Vendored offline GSAP 3 UMD bundle (SplitText, DrawSVG, CustomEase)
