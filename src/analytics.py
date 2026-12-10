@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import calendar
 import json
 import unicodedata
 from collections import Counter, defaultdict
@@ -22,7 +23,7 @@ from src.models import (
     TricountData,
 )
 
-REPORT_SCHEMA_VERSION = "1.1"
+REPORT_SCHEMA_VERSION = "1.2"
 
 TWO_DECIMALS = Decimal("0.01")
 ZERO = Decimal("0.00")
@@ -611,6 +612,210 @@ _EMPTY_EXCLUSIONS = ExclusionsSummary(
 
 
 @dataclass(frozen=True)
+class FirstExpense:
+    """Chronologically first valid expense in the reporting period."""
+
+    description: str
+    amount: Decimal
+    amount_formatted: str
+    currency: str
+    date: str
+    date_formatted: str
+    date_long_formatted: str
+    payer_id: str
+    payer_name: str
+    participants: tuple[str, ...]
+    participant_count: int
+    category: str
+    category_key: str
+    days_into_year: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "description": self.description,
+            "amount": float(self.amount),
+            "amount_formatted": self.amount_formatted,
+            "currency": self.currency,
+            "date": self.date,
+            "date_formatted": self.date_formatted,
+            "date_long_formatted": self.date_long_formatted,
+            "payer_id": self.payer_id,
+            "payer_name": self.payer_name,
+            "participants": list(self.participants),
+            "participant_count": self.participant_count,
+            "category": self.category,
+            "category_key": self.category_key,
+            "days_into_year": self.days_into_year,
+        }
+
+
+@dataclass(frozen=True)
+class CalendarDay:
+    """Spending summary and heat intensity for a single active calendar day."""
+
+    date: str
+    date_formatted: str
+    count: int
+    total: Decimal
+    total_formatted: str
+    intensity: int
+    in_longest_streak: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "date": self.date,
+            "date_formatted": self.date_formatted,
+            "count": self.count,
+            "total": float(self.total),
+            "total_formatted": self.total_formatted,
+            "intensity": self.intensity,
+            "in_longest_streak": self.in_longest_streak,
+        }
+
+
+@dataclass(frozen=True)
+class CalendarMonth:
+    """Precomputed calendar grid metadata and summary for one month (1..12)."""
+
+    year: int
+    month: int
+    key: str
+    short_label: str
+    label: str
+    days_in_month: int
+    first_weekday: int
+    active_days: int
+    expense_count: int
+    total: Decimal
+    total_formatted: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "year": self.year,
+            "month": self.month,
+            "key": self.key,
+            "short_label": self.short_label,
+            "label": self.label,
+            "days_in_month": self.days_in_month,
+            "first_weekday": self.first_weekday,
+            "active_days": self.active_days,
+            "expense_count": self.expense_count,
+            "total": float(self.total),
+            "total_formatted": self.total_formatted,
+        }
+
+
+@dataclass(frozen=True)
+class CalendarReport:
+    """Daily spending heatmap and 12-month mini-calendar grid metadata."""
+
+    display_year: int
+    is_multi_year: bool
+    years: tuple[int, ...]
+    months: tuple[CalendarMonth, ...]
+    days: dict[str, CalendarDay]
+    active_days: int
+    display_year_active_days: int
+    days_in_display_year: int
+    active_days_pct: Decimal
+    busiest_day: CalendarDay | None
+    longest_streak: SpendingStreak
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "display_year": self.display_year,
+            "is_multi_year": self.is_multi_year,
+            "years": list(self.years),
+            "months": [item.to_dict() for item in self.months],
+            "days": {iso_day: item.to_dict() for iso_day, item in self.days.items()},
+            "active_days": self.active_days,
+            "display_year_active_days": self.display_year_active_days,
+            "days_in_display_year": self.days_in_display_year,
+            "active_days_pct": float(self.active_days_pct),
+            "busiest_day": self.busiest_day.to_dict() if self.busiest_day is not None else None,
+            "longest_streak": self.longest_streak.to_dict(),
+        }
+
+
+@dataclass(frozen=True)
+class PersonalityCodeLetter:
+    """Single letter in the 4-letter financial MBTI personality code."""
+
+    letter: str
+    axis: str
+    label: str
+    detail: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "letter": self.letter,
+            "axis": self.axis,
+            "label": self.label,
+            "detail": self.detail,
+        }
+
+
+@dataclass(frozen=True)
+class PersonalityTrait:
+    """Bipolar financial personality axis with integer 0..100 percentages."""
+
+    key: str
+    label: str
+    left_letter: str
+    left_label: str
+    left_pct: int
+    right_letter: str
+    right_label: str
+    right_pct: int
+    score: int
+    dominant_side: str
+    dominant_pct: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "key": self.key,
+            "label": self.label,
+            "left_letter": self.left_letter,
+            "left_label": self.left_label,
+            "left_pct": self.left_pct,
+            "right_letter": self.right_letter,
+            "right_label": self.right_label,
+            "right_pct": self.right_pct,
+            "score": self.score,
+            "dominant_side": self.dominant_side,
+            "dominant_pct": self.dominant_pct,
+        }
+
+
+@dataclass(frozen=True)
+class PersonalityReport:
+    """Deterministic 4-letter Spanish financial personality profile and aura palette."""
+
+    code: str
+    archetype_key: str
+    title: str
+    tagline: str
+    description: str
+    aura_colors: tuple[str, str]
+    legend: tuple[PersonalityCodeLetter, ...]
+    traits: tuple[PersonalityTrait, ...]
+    is_solo: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "code": self.code,
+            "archetype_key": self.archetype_key,
+            "title": self.title,
+            "tagline": self.tagline,
+            "description": self.description,
+            "aura_colors": list(self.aura_colors),
+            "legend": [item.to_dict() for item in self.legend],
+            "traits": [item.to_dict() for item in self.traits],
+            "is_solo": self.is_solo,
+        }
+
+
+@dataclass(frozen=True)
 class WrappedReport:
     """Complete Tricount Wrapped analytics payload."""
 
@@ -625,6 +830,9 @@ class WrappedReport:
     summary: SummaryReport
     exclusions: ExclusionsSummary = _EMPTY_EXCLUSIONS
     balances: BalancesReport = _EMPTY_BALANCES
+    first_expense: FirstExpense | None = None
+    calendar: CalendarReport | None = None
+    personality: PersonalityReport | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the complete report into a JSON-compatible dictionary."""
@@ -640,6 +848,9 @@ class WrappedReport:
             "summary": self.summary.to_dict(),
             "exclusions": self.exclusions.to_dict(),
             "balances": self.balances.to_dict(),
+            "first_expense": self.first_expense.to_dict() if self.first_expense is not None else None,
+            "calendar": self.calendar.to_dict() if self.calendar is not None else None,
+            "personality": self.personality.to_dict() if self.personality is not None else None,
         }
 
 
@@ -788,6 +999,12 @@ def _format_short_date(target_date: date) -> str:
     """Format a date as a compact Spanish label such as '4 ago 2026'."""
     short_month = _MONTH_LABELS[target_date.month][0].lower()
     return f"{target_date.day} {short_month} {target_date.year}"
+
+
+def _format_long_date(target_date: date) -> str:
+    """Format a date in full Spanish such as '3 de enero de 2026'."""
+    full_month = _MONTH_LABELS[target_date.month][1].lower()
+    return f"{target_date.day} de {full_month} de {target_date.year}"
 
 
 def _format_date_range(start_date: date, end_date: date) -> str:
@@ -1503,6 +1720,305 @@ def _build_exclusions_summary(
     )
 
 
+def _build_first_expense(
+    expenses: list[Expense],
+    participants: tuple[Participant, ...],
+    default_currency: str,
+    aliases: dict[str, dict[str, str]] | None = None,
+) -> FirstExpense | None:
+    """Extract the chronologically earliest valid expense in the reporting period."""
+    if not expenses:
+        return None
+
+    first = min(
+        expenses,
+        key=lambda exp: (exp.date.timestamp(), exp.id, exp.uuid),
+    )
+    amount = _quantize(first.amount)
+    exp_currency = (first.currency or default_currency).strip().upper() or default_currency
+    raw_category_key, category, _is_generic = resolve_expense_category(first, aliases)
+    category_key = "otro" if raw_category_key == "__generic_other__" else raw_category_key
+
+    participant_names: dict[str, str] = {
+        p.id: (p.name.strip() or "Participante") for p in participants
+    }
+    payer_name = (
+        participant_names.get(first.payer_id)
+        or first.payer_name.strip()
+        or "Participante"
+    )
+
+    split_participants: list[str] = []
+    seen_ids: set[str] = set()
+    for alloc in first.allocations:
+        if not alloc.participant_id or alloc.participant_id in seen_ids:
+            continue
+        has_positive_share = abs(alloc.amount) > ZERO or (
+            alloc.share_ratio is not None and alloc.share_ratio > 0
+        )
+        if has_positive_share:
+            seen_ids.add(alloc.participant_id)
+            split_participants.append(
+                participant_names.get(alloc.participant_id) or "Participante"
+            )
+
+    exp_date = first.date.date()
+    days_into_year = (exp_date - date(exp_date.year, 1, 1)).days + 1
+
+    return FirstExpense(
+        description=" ".join(first.description.split()) or "Sin descripción",
+        amount=amount,
+        amount_formatted=format_currency(amount, exp_currency),
+        currency=exp_currency,
+        date=exp_date.isoformat(),
+        date_formatted=_format_short_date(exp_date),
+        date_long_formatted=_format_long_date(exp_date),
+        payer_id=first.payer_id,
+        payer_name=payer_name,
+        participants=tuple(split_participants),
+        participant_count=len(split_participants),
+        category=category,
+        category_key=category_key,
+        days_into_year=days_into_year,
+    )
+
+
+def _build_calendar(
+    expenses: list[Expense],
+    longest_streak: SpendingStreak,
+    currency: str,
+    *,
+    target_year: int | None = None,
+) -> CalendarReport:
+    """Build 12-month mini-calendar grid metadata and pure-Decimal quantile heat levels."""
+    day_totals: dict[date, Decimal] = defaultdict(lambda: ZERO)
+    day_counts: dict[date, int] = defaultdict(int)
+
+    for expense in expenses:
+        exp_day = expense.date.date()
+        day_totals[exp_day] = _quantize(day_totals[exp_day] + _quantize(expense.amount))
+        day_counts[exp_day] += 1
+
+    years = tuple(sorted({d.year for d in day_totals}))
+    is_multi_year = len(years) >= 2
+
+    if target_year is not None:
+        display_year = target_year
+    elif len(years) == 1:
+        display_year = years[0]
+    elif years:
+        year_active_days: dict[int, int] = defaultdict(int)
+        year_counts: dict[int, int] = defaultdict(int)
+        year_totals: dict[int, Decimal] = defaultdict(lambda: ZERO)
+        for exp_day, total in day_totals.items():
+            yr = exp_day.year
+            year_active_days[yr] += 1
+            year_counts[yr] += day_counts[exp_day]
+            year_totals[yr] = _quantize(year_totals[yr] + total)
+        display_year = max(
+            years,
+            key=lambda yr: (year_active_days[yr], year_counts[yr], year_totals[yr], yr),
+        )
+    else:
+        display_year = date.today().year
+
+    display_vals = sorted(day_totals[d] for d in day_totals if d.year == display_year)
+    if not display_vals:
+        display_vals = sorted(day_totals.values())
+
+    n_vals = len(display_vals)
+    q1 = display_vals[(25 * (n_vals - 1)) // 100] if n_vals > 0 else ZERO
+    q2 = display_vals[(50 * (n_vals - 1)) // 100] if n_vals > 0 else ZERO
+    q3 = display_vals[(80 * (n_vals - 1)) // 100] if n_vals > 0 else ZERO
+
+    def _compute_intensity(total: Decimal) -> int:
+        if n_vals == 0:
+            return 1
+        if display_vals[0] == display_vals[-1]:
+            return 3
+        if total >= display_vals[-1]:
+            return 4
+        if total <= q1:
+            return 1
+        if total <= q2:
+            return 2
+        if total <= q3:
+            return 3
+        return 4
+
+    streak_start = date.fromisoformat(longest_streak.start_date)
+    streak_end = date.fromisoformat(longest_streak.end_date)
+
+    days: dict[str, CalendarDay] = {}
+    for exp_day in sorted(day_totals.keys()):
+        day_total = _quantize(day_totals[exp_day])
+        iso_day = exp_day.isoformat()
+        days[iso_day] = CalendarDay(
+            date=iso_day,
+            date_formatted=_format_short_date(exp_day),
+            count=day_counts[exp_day],
+            total=day_total,
+            total_formatted=format_currency(day_total, currency),
+            intensity=_compute_intensity(day_total),
+            in_longest_streak=(streak_start <= exp_day <= streak_end),
+        )
+
+    month_items: list[CalendarMonth] = []
+    for month_num in range(1, 13):
+        first_weekday, days_in_month = calendar.monthrange(display_year, month_num)
+        month_dates = [
+            d for d in day_totals if d.year == display_year and d.month == month_num
+        ]
+        month_total = _quantize(sum((day_totals[d] for d in month_dates), ZERO))
+        month_count = sum(day_counts[d] for d in month_dates)
+        month_items.append(
+            CalendarMonth(
+                year=display_year,
+                month=month_num,
+                key=f"{display_year:04d}-{month_num:02d}",
+                short_label=_MONTH_LABELS[month_num][0],
+                label=_MONTH_LABELS[month_num][1],
+                days_in_month=days_in_month,
+                first_weekday=first_weekday,
+                active_days=len(month_dates),
+                expense_count=month_count,
+                total=month_total,
+                total_formatted=format_currency(month_total, currency),
+            )
+        )
+
+    days_in_display_year = 366 if calendar.isleap(display_year) else 365
+    active_days = len(days)
+    display_year_active_days = sum(1 for d in day_totals if d.year == display_year)
+    active_days_pct = _quantize(
+        (Decimal(display_year_active_days) / Decimal(days_in_display_year)) * HUNDRED
+    )
+    busiest_day = (
+        max(
+            days.values(),
+            key=lambda item: (item.total, item.count, -date.fromisoformat(item.date).toordinal()),
+        )
+        if days
+        else None
+    )
+
+    return CalendarReport(
+        display_year=display_year,
+        is_multi_year=is_multi_year,
+        years=years,
+        months=tuple(month_items),
+        days=days,
+        active_days=active_days,
+        display_year_active_days=display_year_active_days,
+        days_in_display_year=days_in_display_year,
+        active_days_pct=active_days_pct,
+        busiest_day=busiest_day,
+        longest_streak=longest_streak,
+    )
+
+
+_MAJOR_TICKET_CURRENCIES = frozenset({"EUR", "USD", "GBP", "CHF"})
+
+
+def _clamp_int_pct(raw_pct: Decimal) -> int:
+    """Round a Decimal percentage with ROUND_HALF_UP and clamp to [0, 100]."""
+    rounded = int(raw_pct.to_integral_value(rounding=ROUND_HALF_UP))
+    return max(0, min(100, rounded))
+
+
+def _compute_personality_axes(
+    expenses: list[Expense],
+    totals: ReportTotals,
+    rivalry: RivalryReport,
+    monthly: MonthlyReport,
+    habits: HabitsReport,
+    currency: str,
+) -> dict[str, Any]:
+    """Compute pure-Decimal 0..100 scores and letters for the 4 financial personality axes."""
+    total_spent = totals.total_spent
+    payers = rivalry.payers
+    participant_count = len(payers)
+    is_solo = participant_count <= 1
+
+    # Axis 1: balance — E (Equilibrado, >= 70) vs C (Capitán, < 70)
+    if is_solo:
+        balance_score = 0
+    else:
+        n_dec = Decimal(participant_count)
+        uniform = Decimal("1") / n_dec
+        shares = (
+            [payer.total / total_spent for payer in payers]
+            if total_spent > ZERO
+            else [uniform for _ in payers]
+        )
+        l1_deviation = sum((abs(share - uniform) for share in shares), ZERO)
+        max_deviation = (Decimal("2") * Decimal(participant_count - 1)) / n_dec
+        balance_ratio = (
+            Decimal("1") - (l1_deviation / max_deviation)
+            if max_deviation > ZERO
+            else Decimal("1")
+        )
+        balance_score = _clamp_int_pct(balance_ratio * HUNDRED)
+    balance_letter = "E" if balance_score >= 70 else "C"
+
+    # Axis 2: weekend — F (Finde, >= 45) vs D (Diario, < 45)
+    weekend_total = sum(
+        (day.total for day in habits.weekdays if day.weekday in (4, 5, 6)),
+        ZERO,
+    )
+    weekend_score = (
+        _clamp_int_pct((weekend_total / total_spent) * HUNDRED)
+        if total_spent > ZERO
+        else 0
+    )
+    weekend_letter = "F" if weekend_score >= 45 else "D"
+
+    # Axis 3: consistency — R (Regular, >= 55) vs P (Picos, < 55)
+    total_months = max(1, len(monthly.months))
+    active_months = sum(1 for item in monthly.months if item.count > 0)
+    coverage = Decimal(active_months) / Decimal(total_months)
+    peak_share = (
+        monthly.peak_month.total / total_spent if total_spent > ZERO else Decimal("1")
+    )
+    spread = max(ZERO, Decimal("1") - peak_share)
+    consistency_score = _clamp_int_pct(
+        (Decimal("0.55") * coverage + Decimal("0.45") * spread) * HUNDRED
+    )
+    consistency_letter = "R" if consistency_score >= 55 else "P"
+
+    # Axis 4: ticket — G (Gran Plan, >= 50) vs M (Micro-Goteo, < 50)
+    normalized_currency = (currency or "EUR").strip().upper() or "EUR"
+    if normalized_currency in _MAJOR_TICKET_CURRENCIES:
+        ticket_score = _clamp_int_pct(
+            (totals.average_ticket / Decimal("60.00")) * HUNDRED
+        )
+    elif len(expenses) < 2 or total_spent <= ZERO:
+        ticket_score = 50
+    else:
+        sorted_amounts = sorted((_quantize(exp.amount) for exp in expenses), reverse=True)
+        top_k = max(1, (len(sorted_amounts) + 4) // 5)
+        top_share = sum(sorted_amounts[:top_k], ZERO) / total_spent
+        normalized_share = (top_share - Decimal("0.20")) / Decimal("0.80")
+        ticket_score = _clamp_int_pct(normalized_share * HUNDRED)
+    ticket_letter = "G" if ticket_score >= 50 else "M"
+
+    code = f"{balance_letter}{weekend_letter}{consistency_letter}{ticket_letter}"
+    return {
+        "code": code,
+        "is_solo": is_solo,
+        "balance_score": balance_score,
+        "balance_letter": balance_letter,
+        "weekend_score": weekend_score,
+        "weekend_letter": weekend_letter,
+        "consistency_score": consistency_score,
+        "consistency_letter": consistency_letter,
+        "ticket_score": ticket_score,
+        "ticket_letter": ticket_letter,
+        "active_months": active_months,
+        "total_months": total_months,
+    }
+
+
 # =============================================================================
 # Default editorial presentation & metaphor builders
 # =============================================================================
@@ -1675,6 +2191,389 @@ def _build_summary(
     )
 
 
+_PERSONALITY_ARCHETYPES: dict[str, dict[str, Any]] = {
+    "EFRG": {
+        "key": "reyes_del_finde",
+        "title": "Los Reyes del Finde",
+        "tagline": "Cuentas al milímetro y planazos cada viernes.",
+        "description": (
+            "Repartís los pagos con precisión de relojero y reserváis los tickets potentes "
+            "para disfrutar el fin de semana durante todo el año."
+        ),
+        "solo_description": (
+            "Llevas el control total en solitario y sabes cuándo invertir en buenos planazos "
+            "de fin de semana de principio a fin del año."
+        ),
+        "aura_colors": ("#FF5E3A", "#FFD166"),
+    },
+    "EFRM": {
+        "key": "maestros_del_vermut",
+        "title": "Maestros del Vermut",
+        "tagline": "Mil detallitos de finde repartidos en perfecta sintonía.",
+        "description": (
+            "Vuestro superpoder es compartir cada café, tapa y paseo de viernes a domingo "
+            "con un ritmo constante y unas cuentas impecables."
+        ),
+        "solo_description": (
+            "Disfrutas de los pequeños placeres del fin de semana con un ritmo constante "
+            "y cada ticket bien apuntado."
+        ),
+        "aura_colors": ("#FF7A59", "#00C2A8"),
+    },
+    "EFPG": {
+        "key": "escapistas_de_lujo",
+        "title": "Escapistas de Lujo",
+        "tagline": "Pocas veces, pero cuando toca escapada vais a lo grande.",
+        "description": (
+            "Concentráis vuestros gastos en grandes momentos de fin de semana y viajes "
+            "memorables, siempre a partes iguales."
+        ),
+        "solo_description": (
+            "Ahorras cartuchos para escapadas y planazos memorables de fin de semana "
+            "concentrados en fechas señaladas."
+        ),
+        "aura_colors": ("#6C4BFF", "#FF6B9D"),
+    },
+    "EFPM": {
+        "key": "chispa_de_sabado",
+        "title": "Chispa de Sábado",
+        "tagline": "Ráfagas espontáneas de planes sencillos en buena compañía.",
+        "description": (
+            "Cuando os juntáis el finde saltan los tickets ligeros y las rondas rápidas, "
+            "sin que nadie se quede atrás al pasar la tarjeta."
+        ),
+        "solo_description": (
+            "Alternas semanas tranquilas con fines de semana llenos de pequeños caprichos "
+            "y planes improvisados."
+        ),
+        "aura_colors": ("#FF4D79", "#FFB703"),
+    },
+    "EDRG": {
+        "key": "tandem_de_precision",
+        "title": "Tándem de Precisión",
+        "tagline": "Organización de diez y grandes proyectos compartidos todo el año.",
+        "description": (
+            "Equilibráis las cuentas mes a mes entre semana sin despeinaros, combinando "
+            "constancia y tickets de peso."
+        ),
+        "solo_description": (
+            "Mantienes una cadencia firme todo el año, apostando por compras de calidad "
+            "en tu rutina diaria."
+        ),
+        "aura_colors": ("#00C2A8", "#8585E8"),
+    },
+    "EDRM": {
+        "key": "metronomo_del_cafe",
+        "title": "Metrónomo del Café",
+        "tagline": "El día a día compartido al céntimo, sin perder el compás.",
+        "description": (
+            "Sois la definición de constancia: compras cotidianas, cafés y recados "
+            "repartidos con equilibrio de manual durante todo el calendario."
+        ),
+        "solo_description": (
+            "Tu calendario brilla por la regularidad: pequeños gastos cotidianos registrados "
+            "con disciplina de metrónomo."
+        ),
+        "aura_colors": ("#10B981", "#38BDF8"),
+    },
+    "EDPG": {
+        "key": "arquitectos_de_hitos",
+        "title": "Arquitectos de Hitos",
+        "tagline": "Calma entre semana y movimientos maestros cuando toca.",
+        "description": (
+            "No hace falta apuntar todos los días: elegís momentos clave para inversiones "
+            "compartidas grandes y muy bien repartidas."
+        ),
+        "solo_description": (
+            "Concentras el presupuesto en hitos concretos del año, apostando por compras "
+            "importantes antes que por el goteo diario."
+        ),
+        "aura_colors": ("#4F46E5", "#06D6A0"),
+    },
+    "EDPM": {
+        "key": "minimalistas_en_sincronia",
+        "title": "Minimalistas en Sincronía",
+        "tagline": "Gastos justos, ligeros y repartidos con guante blanco.",
+        "description": (
+            "Solo sacáis el Tricount cuando toca, con tickets comedidos en días laborables "
+            "y un reparto tan limpio que apenas deja cuentas pendientes."
+        ),
+        "solo_description": (
+            "Minimalismo puro: registras gastos ligeros en momentos puntuales sin complicaciones."
+        ),
+        "aura_colors": ("#2EC4B6", "#A78BFA"),
+    },
+    "CFRG": {
+        "key": "capitan_de_planazos",
+        "title": "Capitán de Planazos",
+        "tagline": "Tarjeta valiente y fines de semana legendarios todo el año.",
+        "description": (
+            "Alguien desenfunda la tarjeta primero casi siempre para que los planazos "
+            "de viernes a domingo no paren en ningún mes."
+        ),
+        "solo_description": (
+            "Llevas el timón de tus finanzas en solitario con un calendario constante "
+            "de buenos planes de fin de semana."
+        ),
+        "aura_colors": ("#FF3D71", "#FF9F1C"),
+    },
+    "CFRM": {
+        "key": "anfitrion_de_rondas",
+        "title": "Anfitrión de Rondas",
+        "tagline": "Siempre listo para invitar la siguiente ronda del finde.",
+        "description": (
+            "Hay una cartera protagonista que dispara tickets pequeños cada fin de semana "
+            "para mantener el ritmo social a tope."
+        ),
+        "solo_description": (
+            "Eres fiel a tus rituales de fin de semana: muchos pequeños planes repartidos "
+            "con constancia durante el año."
+        ),
+        "aura_colors": ("#F97316", "#EC4899"),
+    },
+    "CFPG": {
+        "key": "comandante_de_escapadas",
+        "title": "Comandante de Escapadas",
+        "tagline": "Reservas al instante y viajes de finde por todo lo alto.",
+        "description": (
+            "Cuando surge una gran escapada de fin de semana, alguien toma el mando de la "
+            "logística y adelanta los grandes tickets sin dudarlo."
+        ),
+        "solo_description": (
+            "Tu año se define por picos memorables: grandes escapadas y planes potentes "
+            "concentrados en fechas clave."
+        ),
+        "aura_colors": ("#7C3AED", "#F43F5E"),
+    },
+    "CFPM": {
+        "key": "espiritu_improvisado",
+        "title": "Espíritu Improvisado",
+        "tagline": "Planes relámpago de finde con una tarjeta al rescate.",
+        "description": (
+            "Las mejores tardes no se planean: concentráis vuestros gastos en ráfagas "
+            "de fin de semana con tickets ágiles y alguien tirando del carro."
+        ),
+        "solo_description": (
+            "Te mueves por impulsos de fin de semana: ráfagas espontáneas de planes ligeros "
+            "cuando apetece salir."
+        ),
+        "aura_colors": ("#EC4899", "#FACC15"),
+    },
+    "CDRG": {
+        "key": "motor_del_dia_a_dia",
+        "title": "Motor del Día a Día",
+        "tagline": "Constancia imparable y grandes compras bajo control.",
+        "description": (
+            "Un perfil protagonista lleva la batuta de las compras fuertes entre semana "
+            "mientras el calendario no pierde el pulso en todo el año."
+        ),
+        "solo_description": (
+            "Llevas el timón en solitario con una cadencia muy constante y apuestas fuertes "
+            "en tus compras del día a día."
+        ),
+        "aura_colors": ("#3B82F6", "#F97316"),
+    },
+    "CDRM": {
+        "key": "coleccionistas_de_tickets",
+        "title": "Coleccionistas de Tickets",
+        "tagline": "Ni un café ni un recado se escapa del radar.",
+        "description": (
+            "Alguien tiene el dedo más rápido en Tricount: goteo diario constante "
+            "de tickets pequeños durante casi todos los meses."
+        ),
+        "solo_description": (
+            "No se te escapa un solo ticket: constancia diaria y precisión en los pequeños "
+            "gastos de todo el año."
+        ),
+        "aura_colors": ("#0EA5E9", "#A855F7"),
+    },
+    "CDPG": {
+        "key": "estrategas_de_golpe_maestro",
+        "title": "Estrategas de Golpe Maestro",
+        "tagline": "Pocas apariciones, impacto máximo en el marcador.",
+        "description": (
+            "Dejáis respirar la app durante semanas y, cuando aparece un gasto gordo "
+            "entre semana, alguien asume la vanguardia sin pestañear."
+        ),
+        "solo_description": (
+            "Prefieres los movimientos grandes y puntuales: pocas entradas en el calendario, "
+            "pero cada una cuenta."
+        ),
+        "aura_colors": ("#6366F1", "#FF5E3A"),
+    },
+    "CDPM": {
+        "key": "exploradores_ligeros",
+        "title": "Exploradores Ligeros",
+        "tagline": "Ligero de equipaje, directo a lo esencial.",
+        "description": (
+            "Gastos puntuales entre semana, importes ligeros y una tarjeta dispuesta "
+            "a resolver sobre la marcha sin darle vueltas."
+        ),
+        "solo_description": (
+            "Un año ágil y sin excesos: pequeños gastos puntuales registrados justo cuando "
+            "hacen falta."
+        ),
+        "aura_colors": ("#14B8A6", "#F59E0B"),
+    },
+}
+
+
+def _build_personality(
+    expenses: list[Expense],
+    totals: ReportTotals,
+    rivalry: RivalryReport,
+    monthly: MonthlyReport,
+    habits: HabitsReport,
+    currency: str,
+) -> PersonalityReport:
+    """Build the deterministic 4-letter financial personality report with Spanish copy."""
+    axes = _compute_personality_axes(expenses, totals, rivalry, monthly, habits, currency)
+    code: str = axes["code"]
+    is_solo: bool = axes["is_solo"]
+    balance_score: int = axes["balance_score"]
+    weekend_score: int = axes["weekend_score"]
+    consistency_score: int = axes["consistency_score"]
+    ticket_score: int = axes["ticket_score"]
+
+    profile = _PERSONALITY_ARCHETYPES[code]
+    description = profile["solo_description"] if is_solo else profile["description"]
+
+    if is_solo:
+        balance_detail = "Modo solitario: un único protagonista asume el 100% de los tickets."
+    elif axes["balance_letter"] == "E":
+        balance_detail = f"Índice de reparto equilibrado del {balance_score}% entre participantes."
+    else:
+        balance_detail = (
+            f"{rivalry.top_by_amount_name} lleva la delantera en pagos (equilibrio {balance_score}%)."
+        )
+
+    weekend_detail = (
+        f"El {weekend_score}% del gasto sucede de viernes a domingo."
+        if axes["weekend_letter"] == "F"
+        else f"El {100 - weekend_score}% del gasto ocurre de lunes a jueves."
+    )
+    consistency_detail = (
+        f"Actividad repartida en {axes['active_months']} de {axes['total_months']} meses."
+        if axes["consistency_letter"] == "R"
+        else f"Picos concentrados con {monthly.peak_month.label} marcando el ritmo."
+    )
+    ticket_detail = (
+        f"Ticket medio de {totals.average_ticket_formatted}, orientado a grandes planes."
+        if axes["ticket_letter"] == "G"
+        else f"Ticket medio ágil de {totals.average_ticket_formatted} en gastos frecuentes."
+    )
+
+    legend = (
+        PersonalityCodeLetter(
+            letter=axes["balance_letter"],
+            axis="balance",
+            label="Equilibrado" if axes["balance_letter"] == "E" else ("Solitario" if is_solo else "Capitán"),
+            detail=balance_detail,
+        ),
+        PersonalityCodeLetter(
+            letter=axes["weekend_letter"],
+            axis="weekend",
+            label="Finde" if axes["weekend_letter"] == "F" else "Diario",
+            detail=weekend_detail,
+        ),
+        PersonalityCodeLetter(
+            letter=axes["consistency_letter"],
+            axis="consistency",
+            label="Regular" if axes["consistency_letter"] == "R" else "Picos",
+            detail=consistency_detail,
+        ),
+        PersonalityCodeLetter(
+            letter=axes["ticket_letter"],
+            axis="ticket",
+            label="Gran Plan" if axes["ticket_letter"] == "G" else "Micro-Goteo",
+            detail=ticket_detail,
+        ),
+    )
+
+    def _make_trait(
+        key: str,
+        label: str,
+        left_letter: str,
+        left_label: str,
+        right_letter: str,
+        right_label: str,
+        score: int,
+        chosen_letter: str,
+    ) -> PersonalityTrait:
+        right_pct = score
+        left_pct = 100 - score
+        dominant_side = "right" if chosen_letter == right_letter else "left"
+        dominant_pct = right_pct if dominant_side == "right" else left_pct
+        return PersonalityTrait(
+            key=key,
+            label=label,
+            left_letter=left_letter,
+            left_label=left_label,
+            left_pct=left_pct,
+            right_letter=right_letter,
+            right_label=right_label,
+            right_pct=right_pct,
+            score=score,
+            dominant_side=dominant_side,
+            dominant_pct=dominant_pct,
+        )
+
+    traits = (
+        _make_trait(
+            "balance",
+            "Reparto",
+            "C",
+            "Solitario" if is_solo else "Capitán",
+            "E",
+            "Equilibrado",
+            balance_score,
+            axes["balance_letter"],
+        ),
+        _make_trait(
+            "weekend",
+            "Ritmo semanal",
+            "D",
+            "Diario",
+            "F",
+            "Finde",
+            weekend_score,
+            axes["weekend_letter"],
+        ),
+        _make_trait(
+            "consistency",
+            "Cadencia anual",
+            "P",
+            "Picos",
+            "R",
+            "Regular",
+            consistency_score,
+            axes["consistency_letter"],
+        ),
+        _make_trait(
+            "ticket",
+            "Perfil de ticket",
+            "M",
+            "Micro-Goteo",
+            "G",
+            "Gran Plan",
+            ticket_score,
+            axes["ticket_letter"],
+        ),
+    )
+
+    return PersonalityReport(
+        code=code,
+        archetype_key=profile["key"],
+        title=profile["title"],
+        tagline=profile["tagline"],
+        description=description,
+        aura_colors=profile["aura_colors"],
+        legend=legend,
+        traits=traits,
+        is_solo=is_solo,
+    )
+
+
 # =============================================================================
 # Top-level report assembly
 # =============================================================================
@@ -1782,6 +2681,14 @@ def build_wrapped_report(
     epic_expenses, smallest_expense = _build_epic_and_smallest(filtered, currency, aliases)
     habits = _build_habits(filtered, currency)
     summary = _build_summary(totals, rivalry, monthly, categories, habits)
+    first_expense = _build_first_expense(filtered, data.participants, currency, aliases)
+    calendar_report = _build_calendar(
+        filtered,
+        habits.longest_streak,
+        currency,
+        target_year=resolved_year,
+    )
+    personality = _build_personality(filtered, totals, rivalry, monthly, habits, currency)
 
     return WrappedReport(
         meta=meta,
@@ -1795,4 +2702,7 @@ def build_wrapped_report(
         summary=summary,
         exclusions=exclusions,
         balances=balances,
+        first_expense=first_expense,
+        calendar=calendar_report,
+        personality=personality,
     )

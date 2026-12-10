@@ -38,6 +38,9 @@
   var smallestExpense = report.smallest_expense || null;
   var habits = report.habits || {};
   var summary = report.summary || {};
+  var firstExpense = report.first_expense || null;
+  var calendar = report.calendar || null;
+  var personality = report.personality || null;
 
   /* ------------------------------------------------------------------------
      DOM References
@@ -1502,6 +1505,60 @@
     registerCueHandle(nodes, gains, now + 0.18);
   }
 
+  function playCueType() {
+    if (!audioCtx || isReducedMotion()) {
+      return;
+    }
+    var now = audioCtx.currentTime;
+    var nodes = [];
+    var gains = [];
+
+    var osc = audioCtx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(1180, now);
+    osc.frequency.exponentialRampToValueAtTime(640, now + 0.01);
+
+    var gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(GAIN_EPSILON, now);
+    gain.gain.linearRampToValueAtTime(0.026, now + 0.0015);
+    gain.gain.exponentialRampToValueAtTime(GAIN_EPSILON, now + 0.011);
+
+    osc.connect(gain);
+    if (dryBus) {
+      gain.connect(dryBus);
+    }
+    osc.start(now);
+    osc.stop(now + 0.015);
+    nodes.push(osc);
+    gains.push(gain);
+
+    if (noiseBuffer) {
+      var nSrc = audioCtx.createBufferSource();
+      nSrc.buffer = noiseBuffer;
+      var bp = audioCtx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(3800, now);
+      bp.Q.value = 2.1;
+
+      var nGain = audioCtx.createGain();
+      nGain.gain.setValueAtTime(GAIN_EPSILON, now);
+      nGain.gain.linearRampToValueAtTime(0.024, now + 0.001);
+      nGain.gain.exponentialRampToValueAtTime(GAIN_EPSILON, now + 0.009);
+
+      nSrc.connect(bp);
+      bp.connect(nGain);
+      if (dryBus) {
+        nGain.connect(dryBus);
+      }
+      nSrc.start(now);
+      nSrc.stop(now + 0.014);
+      nodes.push(nSrc);
+      gains.push(nGain);
+    }
+
+    registerCueHandle(nodes, gains, now + 0.02);
+  }
+
   function updateSoundUi() {
     var supported = isAudioSupported();
     var playing = isAudioPlaying();
@@ -1646,6 +1703,13 @@
       playCueStamp();
       return true;
     }
+    if (name === "type") {
+      if (isReducedMotion()) {
+        return false;
+      }
+      playCueType();
+      return true;
+    }
     return false;
   }
 
@@ -1669,6 +1733,7 @@
 
   var state = {
     currentIndex: 0,
+    slideVisitId: 0,
     elapsedMs: 0,
     lastFrameTs: 0,
     manualPaused: false,
@@ -1879,6 +1944,1035 @@
   }
 
   /* ------------------------------------------------------------------------
+     Pause-Aware RAF Loop & Declarative Animation Helpers ([data-count], [data-w])
+     ------------------------------------------------------------------------ */
+
+  function createPauseableRafLoop(durationMs, delayMs, onProgress, onDone) {
+    var dur = Math.max(0, Number(durationMs) || 0);
+    var delay = Math.max(0, Number(delayMs) || 0);
+    var elapsed = 0;
+    var lastTs = 0;
+    var paused = isPlaybackPaused();
+    var killed = false;
+    var done = false;
+    var rafId = null;
+
+    function step(now) {
+      rafId = null;
+      if (killed || done) {
+        return;
+      }
+      if (!paused) {
+        if (lastTs > 0) {
+          var delta = now - lastTs;
+          if (delta > 0) {
+            elapsed += Math.min(100, delta);
+          }
+        }
+        lastTs = now;
+
+        if (elapsed >= delay) {
+          var activeElapsed = elapsed - delay;
+          var progress = dur > 0 ? Math.min(1, activeElapsed / dur) : 1;
+          if (onProgress) {
+            onProgress(progress);
+          }
+          if (progress >= 1) {
+            done = true;
+            if (onDone) {
+              onDone();
+            }
+            return;
+          }
+        }
+      } else {
+        lastTs = 0;
+      }
+      rafId = requestAnimationFrame(step);
+    }
+
+    var controller = {
+      paused: function (nextPaused) {
+        if (arguments.length === 0) {
+          return paused;
+        }
+        var shouldPause = Boolean(nextPaused);
+        if (shouldPause === paused) {
+          return controller;
+        }
+        paused = shouldPause;
+        lastTs = 0;
+        if (!paused && !killed && !done && rafId === null) {
+          rafId = requestAnimationFrame(step);
+        }
+        return controller;
+      },
+      kill: function () {
+        killed = true;
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        return controller;
+      }
+    };
+
+    trackSubAnimation(controller);
+    rafId = requestAnimationFrame(step);
+    return controller;
+  }
+
+  function easeOutExpo(progress) {
+    return progress >= 1 ? 1 : 1 - Math.pow(2, -10 * progress);
+  }
+
+  function parseDelayAttrMs(el, attrName, fallbackMs) {
+    if (!el) {
+      return fallbackMs;
+    }
+    var raw = el.getAttribute(attrName);
+    if (raw !== null && raw !== "") {
+      var parsed = Number(raw);
+      if (isFinite(parsed) && parsed >= 0) {
+        return parsed;
+      }
+    }
+    if (el.style && typeof el.style.getPropertyValue === "function") {
+      var cssDelay = (el.style.getPropertyValue("--delay") || "").trim();
+      if (cssDelay) {
+        if (cssDelay.slice(-2) === "ms") {
+          var msVal = parseFloat(cssDelay);
+          if (isFinite(msVal) && msVal >= 0) {
+            return msVal;
+          }
+        } else if (cssDelay.slice(-1) === "s") {
+          var secVal = parseFloat(cssDelay);
+          if (isFinite(secVal) && secVal >= 0) {
+            return secVal * 1000;
+          }
+        }
+      }
+    }
+    return fallbackMs;
+  }
+
+  function collectMatchingElements(rootEl, selector) {
+    if (!rootEl) {
+      return [];
+    }
+    var list = [];
+    if (typeof rootEl.matches === "function" && rootEl.matches(selector)) {
+      list.push(rootEl);
+    }
+    if (typeof rootEl.querySelectorAll === "function") {
+      var found = Array.prototype.slice.call(rootEl.querySelectorAll(selector));
+      for (var i = 0; i < found.length; i += 1) {
+        list.push(found[i]);
+      }
+    }
+    return list;
+  }
+
+  function formatDeclarativeCount(el, value, isFinal) {
+    if (isFinal) {
+      var finalOverride = el.getAttribute("data-count-final");
+      if (finalOverride !== null && finalOverride !== "") {
+        return finalOverride;
+      }
+    }
+    var fmt = (el.getAttribute("data-count-format") || "number").toLowerCase();
+    var decAttr = el.getAttribute("data-count-decimals");
+    var hasCustomDecimals = decAttr !== null && decAttr !== "" && isFinite(Number(decAttr));
+    var decimals = hasCustomDecimals ? Math.max(0, Math.min(4, Math.round(Number(decAttr)))) : null;
+    var prefix = el.getAttribute("data-count-prefix") || "";
+    var suffix = el.getAttribute("data-count-suffix") || "";
+    var body = "";
+
+    if (fmt === "currency") {
+      var currencySym = el.getAttribute("data-count-currency") || meta.currency_symbol || "€";
+      if (hasCustomDecimals) {
+        body = formatSpanishNumber(value, decimals) + " " + currencySym;
+      } else {
+        body = formatCurrency(value, currencySym);
+      }
+    } else if (fmt === "pct") {
+      if (hasCustomDecimals) {
+        body = formatSpanishNumber(value, decimals) + "%";
+      } else {
+        body = formatPct(value);
+      }
+    } else {
+      body = formatSpanishNumber(value, hasCustomDecimals ? decimals : 0);
+    }
+
+    return prefix + body + suffix;
+  }
+
+  function animateCounts(rootEl, opts) {
+    var options = opts || {};
+    var includeManual = Boolean(options.includeManual);
+    var force = Boolean(options.force);
+    var timeline = options.timeline || null;
+    var position = typeof options.position !== "undefined" ? options.position : undefined;
+    var nodes = collectMatchingElements(rootEl, "[data-count]");
+    var reduced = isReducedMotion();
+    var animatedCount = 0;
+
+    nodes.forEach(function (el) {
+      if (!includeManual && el.getAttribute("data-declarative") === "manual") {
+        return;
+      }
+      if (!force && el._twCountVisitId === state.slideVisitId) {
+        return;
+      }
+      var targetVal = Number(el.getAttribute("data-count"));
+      if (!isFinite(targetVal)) {
+        return;
+      }
+      el._twCountVisitId = state.slideVisitId;
+      animatedCount += 1;
+
+      var fromRaw = el.getAttribute("data-count-from");
+      var fromVal = fromRaw !== null && fromRaw !== "" && isFinite(Number(fromRaw)) ? Number(fromRaw) : 0;
+      var durationRaw = el.getAttribute("data-count-duration");
+      var durationMs =
+        durationRaw !== null && durationRaw !== "" && isFinite(Number(durationRaw))
+          ? Math.max(100, Number(durationRaw))
+          : 920;
+      var delayMs = parseDelayAttrMs(el, "data-count-delay", 120);
+      var shouldBump = el.getAttribute("data-count-bump") === "true";
+
+      if (reduced) {
+        el.textContent = formatDeclarativeCount(el, targetVal, true);
+        return;
+      }
+
+      el.textContent = formatDeclarativeCount(el, fromVal, false);
+
+      if (gsapLib) {
+        var proxy = { val: fromVal };
+        var tweenVars = {
+          val: targetVal,
+          duration: durationMs / 1000,
+          ease: EASE_EDITORIAL,
+          onUpdate: function () {
+            el.textContent = formatDeclarativeCount(el, proxy.val, false);
+          },
+          onComplete: function () {
+            el.textContent = formatDeclarativeCount(el, targetVal, true);
+            if (shouldBump) {
+              triggerBump(el);
+            }
+          }
+        };
+        if (timeline && typeof timeline.to === "function") {
+          if (delayMs > 0 && typeof position === "undefined") {
+            tweenVars.delay = delayMs / 1000;
+          }
+          timeline.to(proxy, tweenVars, position);
+        } else {
+          tweenVars.delay = delayMs / 1000;
+          trackSubAnimation(gsapLib.to(proxy, tweenVars));
+        }
+      } else {
+        createPauseableRafLoop(
+          durationMs,
+          delayMs,
+          function (progress) {
+            var eased = easeOutExpo(progress);
+            var currentVal = fromVal + (targetVal - fromVal) * eased;
+            el.textContent = formatDeclarativeCount(el, currentVal, false);
+          },
+          function () {
+            el.textContent = formatDeclarativeCount(el, targetVal, true);
+            if (shouldBump) {
+              triggerBump(el);
+            }
+          }
+        );
+      }
+    });
+
+    return animatedCount;
+  }
+
+  function animateWidths(rootEl, opts) {
+    var options = opts || {};
+    var includeManual = Boolean(options.includeManual);
+    var force = Boolean(options.force);
+    var timeline = options.timeline || null;
+    var position = typeof options.position !== "undefined" ? options.position : undefined;
+    var nodes = collectMatchingElements(rootEl, "[data-w]");
+    var reduced = isReducedMotion();
+    var animatedCount = 0;
+
+    nodes.forEach(function (el) {
+      if (!includeManual && el.getAttribute("data-declarative") === "manual") {
+        return;
+      }
+      if (!force && el._twWidthVisitId === state.slideVisitId) {
+        return;
+      }
+      var rawW = String(el.getAttribute("data-w") || "").trim();
+      if (rawW.slice(-1) === "%") {
+        rawW = rawW.slice(0, -1).trim();
+      }
+      var parsedW = Number(rawW);
+      if (!isFinite(parsedW)) {
+        return;
+      }
+      var targetPct = Math.max(0, Math.min(100, parsedW));
+      el._twWidthVisitId = state.slideVisitId;
+      animatedCount += 1;
+
+      var durationRaw = el.getAttribute("data-w-duration");
+      var durationMs =
+        durationRaw !== null && durationRaw !== "" && isFinite(Number(durationRaw))
+          ? Math.max(100, Number(durationRaw))
+          : 740;
+      var delayMs = parseDelayAttrMs(el, "data-w-delay", 220);
+
+      if (reduced) {
+        el.style.transition = "none";
+        el.style.width = targetPct + "%";
+        return;
+      }
+
+      el.style.transition = "none";
+      el.style.width = "0%";
+
+      if (gsapLib) {
+        var toVars = {
+          width: targetPct + "%",
+          duration: durationMs / 1000,
+          ease: EASE_EDITORIAL
+        };
+        if (timeline && typeof timeline.fromTo === "function") {
+          if (delayMs > 0 && typeof position === "undefined") {
+            toVars.delay = delayMs / 1000;
+          }
+          timeline.fromTo(el, { width: "0%" }, toVars, position);
+        } else {
+          toVars.delay = delayMs / 1000;
+          trackSubAnimation(gsapLib.fromTo(el, { width: "0%" }, toVars));
+        }
+      } else {
+        createPauseableRafLoop(
+          durationMs,
+          delayMs,
+          function (progress) {
+            var currentPct = targetPct * easeOutExpo(progress);
+            el.style.width = currentPct.toFixed(2) + "%";
+          },
+          function () {
+            el.style.width = targetPct + "%";
+          }
+        );
+      }
+    });
+
+    return animatedCount;
+  }
+
+  function runDeclarativeAnimations(rootEl, opts) {
+    var countAnimated = animateCounts(rootEl, opts);
+    var widthAnimated = animateWidths(rootEl, opts);
+    return {
+      counts: countAnimated,
+      widths: widthAnimated
+    };
+  }
+
+  /* ------------------------------------------------------------------------
+     Reusable Visual & Animation Patterns (ctx.patterns)
+     ------------------------------------------------------------------------ */
+
+  var ES_MONTH_SHORT = [
+    "Ene",
+    "Feb",
+    "Mar",
+    "Abr",
+    "May",
+    "Jun",
+    "Jul",
+    "Ago",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dic"
+  ];
+
+  function splitCodePointsEs5(text) {
+    var str = String(text == null ? "" : text);
+    var tokens = [];
+    var idx = 0;
+    var len = str.length;
+    while (idx < len) {
+      var code = str.charCodeAt(idx);
+      if (code >= 0xd800 && code <= 0xdbff && idx + 1 < len) {
+        var next = str.charCodeAt(idx + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          tokens.push(str.slice(idx, idx + 2));
+          idx += 2;
+          continue;
+        }
+      }
+      tokens.push(str.charAt(idx));
+      idx += 1;
+    }
+    return tokens;
+  }
+
+  function clearChildren(el) {
+    while (el && el.firstChild) {
+      el.removeChild(el.firstChild);
+    }
+  }
+
+  function renderMiniCalendars(container, calendarData, opts) {
+    if (!container) {
+      return null;
+    }
+    var data = calendarData || calendar;
+    var options = opts || {};
+    clearChildren(container);
+
+    if (!data || typeof data !== "object") {
+      return null;
+    }
+
+    var displayYear = Number(data.display_year || meta.year || new Date().getFullYear());
+    if (!isFinite(displayYear)) {
+      displayYear = new Date().getFullYear();
+    }
+    var isMultiYear = Boolean(data.is_multi_year);
+    var daysMap = data.days && typeof data.days === "object" ? data.days : {};
+    var interactive = options.interactive !== false;
+    var readoutEl = options.readoutEl || null;
+    var onDaySelect = typeof options.onDaySelect === "function" ? options.onDaySelect : null;
+
+    var monthsData =
+      Array.isArray(data.months) && data.months.length === 12
+        ? data.months
+        : (function () {
+            var fallback = [];
+            for (var m = 0; m < 12; m += 1) {
+              var firstWeekday = (new Date(displayYear, m, 1).getDay() + 6) % 7;
+              var daysInMonth = new Date(displayYear, m + 1, 0).getDate();
+              fallback.push({
+                year: displayYear,
+                month: m + 1,
+                short_label: ES_MONTH_SHORT[m],
+                days_in_month: daysInMonth,
+                first_weekday: firstWeekday
+              });
+            }
+            return fallback;
+          })();
+
+    if (options.showCaption !== false && isMultiYear) {
+      var caption = document.createElement("p");
+      caption.className = "tw-cal-caption";
+      var totalActiveAll = Number(data.active_days || 0);
+      caption.textContent =
+        "Mapa diario de " +
+        displayYear +
+        " · " +
+        formatSpanishNumber(totalActiveAll, 0) +
+        " días activos en total";
+      container.appendChild(caption);
+    }
+
+    var grid = document.createElement("div");
+    grid.className = "tw-cal-grid";
+    grid.setAttribute("role", "group");
+    grid.setAttribute("aria-label", "Calendario anual de gastos " + displayYear);
+
+    var selectedBtn = null;
+    var cellsCount = 0;
+
+    function handleCellSelect(btn, dayInfo, isoDate) {
+      if (selectedBtn && selectedBtn !== btn) {
+        selectedBtn.classList.remove("is-selected");
+        selectedBtn.setAttribute("aria-pressed", "false");
+      }
+      selectedBtn = btn;
+      btn.classList.add("is-selected");
+      btn.setAttribute("aria-pressed", "true");
+      if (audioController.isPlaying()) {
+        audioController.playCue("tap");
+      }
+      if (readoutEl) {
+        var ticketWord = dayInfo.count === 1 ? "gasto" : "gastos";
+        var streakTag = dayInfo.in_longest_streak ? " · en tu racha récord" : "";
+        readoutEl.textContent =
+          dayInfo.date_formatted +
+          " · " +
+          dayInfo.count +
+          " " +
+          ticketWord +
+          " · " +
+          dayInfo.total_formatted +
+          streakTag;
+      }
+      if (onDaySelect) {
+        onDaySelect({
+          date: isoDate,
+          day: dayInfo
+        });
+      }
+    }
+
+    for (var mIdx = 0; mIdx < monthsData.length; mIdx += 1) {
+      var mInfo = monthsData[mIdx];
+      var mNum = Number(mInfo.month || mIdx + 1);
+      var mDays = Number(mInfo.days_in_month || new Date(displayYear, mNum, 0).getDate());
+      var mOffset =
+        typeof mInfo.first_weekday === "number" && isFinite(mInfo.first_weekday)
+          ? Math.max(0, Math.min(6, Math.round(mInfo.first_weekday)))
+          : (new Date(displayYear, mNum - 1, 1).getDay() + 6) % 7;
+
+      var monthEl = document.createElement("div");
+      monthEl.className = "tw-cal-month";
+
+      var nameEl = document.createElement("div");
+      nameEl.className = "tw-cal-month-name";
+      nameEl.textContent = String(mInfo.short_label || ES_MONTH_SHORT[mNum - 1] || "").toUpperCase();
+      monthEl.appendChild(nameEl);
+
+      var daysEl = document.createElement("div");
+      daysEl.className = "tw-cal-days";
+
+      for (var p = 0; p < mOffset; p += 1) {
+        var padEl = document.createElement("span");
+        padEl.className = "tw-cal-day is-pad";
+        padEl.setAttribute("aria-hidden", "true");
+        daysEl.appendChild(padEl);
+      }
+
+      for (var d = 1; d <= mDays; d += 1) {
+        var isoKey = displayYear + "-" + padTwo(mNum) + "-" + padTwo(d);
+        var dayInfo = daysMap[isoKey] || null;
+        var level = dayInfo ? Math.max(1, Math.min(4, Number(dayInfo.intensity || 1))) : 0;
+        var isActiveDay = Boolean(dayInfo);
+        var cellEl = document.createElement(interactive && isActiveDay ? "button" : "span");
+        cellEl.className = "tw-cal-day";
+        cellEl.setAttribute("data-level", String(level));
+        cellEl.setAttribute("data-month", String(mIdx));
+        cellEl.setAttribute("data-day", String(d));
+        cellEl.setAttribute("data-date", isoKey);
+        var delaySec = (0.28 + mIdx * 0.08 + (d - 1) * 0.0045).toFixed(3);
+        cellEl.style.setProperty("--tw-cal-delay", delaySec + "s");
+
+        if (isActiveDay) {
+          cellEl.classList.add("is-active");
+          if (dayInfo.in_longest_streak) {
+            cellEl.classList.add("is-streak");
+          }
+          var gWord = dayInfo.count === 1 ? "gasto" : "gastos";
+          cellEl.setAttribute(
+            "aria-label",
+            dayInfo.date_formatted + ": " + dayInfo.count + " " + gWord + ", " + dayInfo.total_formatted
+          );
+          if (interactive) {
+            cellEl.type = "button";
+            cellEl.setAttribute("data-interactive", "true");
+            cellEl.setAttribute("aria-pressed", "false");
+            (function (btnRef, infoRef, isoRef) {
+              btnRef.addEventListener("click", function (ev) {
+                ev.stopPropagation();
+                handleCellSelect(btnRef, infoRef, isoRef);
+              });
+            })(cellEl, dayInfo, isoKey);
+          }
+        } else {
+          cellEl.setAttribute("aria-hidden", "true");
+        }
+
+        daysEl.appendChild(cellEl);
+        cellsCount += 1;
+      }
+
+      monthEl.appendChild(daysEl);
+      grid.appendChild(monthEl);
+    }
+
+    container.appendChild(grid);
+
+    return {
+      displayYear: displayYear,
+      isMultiYear: isMultiYear,
+      activeDays: Number(data.active_days || 0),
+      displayYearActiveDays: Number(data.display_year_active_days || 0),
+      cellsCount: cellsCount
+    };
+  }
+
+  function animateMiniCalendars(container, opts) {
+    if (!container) {
+      return null;
+    }
+    var options = opts || {};
+    var cells = Array.prototype.slice.call(container.querySelectorAll(".tw-cal-day:not(.is-pad)"));
+    if (cells.length === 0) {
+      return null;
+    }
+
+    if (isReducedMotion()) {
+      cells.forEach(function (cell) {
+        cell.style.opacity = "1";
+        cell.style.transform = "none";
+      });
+      return null;
+    }
+
+    if (gsapLib) {
+      var monthStep = typeof options.monthStagger === "number" ? options.monthStagger : 0.075;
+      var dayStep = typeof options.dayStagger === "number" ? options.dayStagger : 0.004;
+      var baseDelay = typeof options.delay === "number" ? options.delay : 0.14;
+      var fromVars = { scale: 0.25, opacity: 0 };
+      var toVars = {
+        scale: 1,
+        opacity: 1,
+        duration: 0.34,
+        ease: EASE_CARD_POP,
+        stagger: function (_idx, target) {
+          var m = Number(target.getAttribute("data-month") || 0);
+          var d = Number(target.getAttribute("data-day") || 1);
+          return m * monthStep + (d - 1) * dayStep;
+        },
+        clearProps: "transform"
+      };
+
+      var anim = null;
+      if (options.timeline && typeof options.timeline.fromTo === "function") {
+        options.timeline.fromTo(cells, fromVars, toVars, options.position);
+        anim = options.timeline;
+      } else {
+        toVars.delay = baseDelay;
+        anim = trackSubAnimation(gsapLib.fromTo(cells, fromVars, toVars));
+      }
+
+      var streakCells = Array.prototype.slice.call(container.querySelectorAll(".tw-cal-day.is-streak"));
+      if (streakCells.length > 0 && options.pulseStreak !== false) {
+        trackSubAnimation(
+          gsapLib.to(streakCells, {
+            scale: 1.16,
+            duration: 0.42,
+            delay: baseDelay + 1.45,
+            repeat: 1,
+            yoyo: true,
+            stagger: 0.04,
+            ease: "sine.inOut",
+            clearProps: "transform"
+          })
+        );
+      }
+      return anim;
+    }
+
+    return null;
+  }
+
+  function typewrite(targetEl, opts) {
+    if (!targetEl) {
+      return null;
+    }
+    var options = typeof opts === "string" ? { text: opts } : opts || {};
+    var rawText = String(options.text == null ? "" : options.text);
+    var maxLength =
+      typeof options.maxLength === "number" && options.maxLength > 4
+        ? Math.round(options.maxLength)
+        : 140;
+    var tokens = splitCodePointsEs5(rawText);
+    if (tokens.length > maxLength) {
+      tokens = tokens.slice(0, maxLength - 1);
+      tokens.push("…");
+    }
+    var fullText = tokens.join("");
+    var cursorEl = options.cursorEl || null;
+    var onDone = typeof options.onDone === "function" ? options.onDone : null;
+    var soundEnabled = options.sound !== false;
+    var soundEvery =
+      typeof options.soundEvery === "number" && options.soundEvery >= 1
+        ? Math.round(options.soundEvery)
+        : 2;
+
+    if (cursorEl) {
+      cursorEl.classList.add("tw-type-cursor");
+      cursorEl.classList.remove("is-done");
+    }
+
+    if (isReducedMotion() || tokens.length === 0) {
+      targetEl.textContent = fullText;
+      if (cursorEl) {
+        cursorEl.classList.add("is-done");
+      }
+      if (onDone) {
+        onDone();
+      }
+      return null;
+    }
+
+    var delayMs = typeof options.delayMs === "number" ? Math.max(0, options.delayMs) : 450;
+    var targetDurationMs =
+      typeof options.targetDurationMs === "number" ? Math.max(200, options.targetDurationMs) : 1550;
+    var minCharMs = typeof options.minCharMs === "number" ? Math.max(10, options.minCharMs) : 24;
+    var maxCharMs = typeof options.maxCharMs === "number" ? Math.max(minCharMs, options.maxCharMs) : 76;
+    var charMs = Math.max(minCharMs, Math.min(maxCharMs, targetDurationMs / Math.max(1, tokens.length)));
+    var totalTypingMs = Math.max(180, Math.round(charMs * tokens.length));
+
+    targetEl.textContent = "";
+    var lastIdx = 0;
+    var soundStep = 0;
+
+    function applyIndex(nextIdx) {
+      var clamped = Math.max(0, Math.min(tokens.length, nextIdx));
+      if (clamped === lastIdx) {
+        return;
+      }
+      if (clamped > lastIdx && soundEnabled && audioController.isPlaying()) {
+        var addedChar = tokens[clamped - 1];
+        if (addedChar && addedChar.trim() !== "") {
+          soundStep += 1;
+          if (soundStep % soundEvery === 1 || soundEvery === 1) {
+            audioController.playCue("type");
+          }
+        }
+      }
+      lastIdx = clamped;
+      targetEl.textContent = tokens.slice(0, clamped).join("");
+    }
+
+    function finishTyping() {
+      targetEl.textContent = fullText;
+      if (cursorEl) {
+        cursorEl.classList.add("is-done");
+      }
+      if (onDone) {
+        onDone();
+      }
+    }
+
+    if (gsapLib) {
+      var proxy = { idx: 0 };
+      var tweenVars = {
+        idx: tokens.length,
+        duration: totalTypingMs / 1000,
+        ease: "none",
+        onUpdate: function () {
+          applyIndex(Math.floor(proxy.idx));
+        },
+        onComplete: finishTyping
+      };
+      if (options.timeline && typeof options.timeline.to === "function") {
+        if (delayMs > 0 && typeof options.position === "undefined") {
+          tweenVars.delay = delayMs / 1000;
+        }
+        options.timeline.to(proxy, tweenVars, options.position);
+        return options.timeline;
+      }
+      tweenVars.delay = delayMs / 1000;
+      return trackSubAnimation(gsapLib.to(proxy, tweenVars));
+    }
+
+    return createPauseableRafLoop(
+      totalTypingMs,
+      delayMs,
+      function (progress) {
+        applyIndex(Math.floor(progress * tokens.length));
+      },
+      finishTyping
+    );
+  }
+
+  function renderPersonality(container, personalityData, opts) {
+    if (!container) {
+      return null;
+    }
+    var data = personalityData || personality;
+    var options = opts || {};
+    clearChildren(container);
+
+    var shell = document.createElement("div");
+    shell.className = "tw-persona-shell";
+
+    var auraColors =
+      data && Array.isArray(data.aura_colors) && data.aura_colors.length >= 2
+        ? data.aura_colors
+        : ["#6C4BFF", "#FF5E3A"];
+
+    shell.style.setProperty("--tw-aura-1", String(auraColors[0]));
+    shell.style.setProperty("--tw-aura-2", String(auraColors[1]));
+
+    var auraLayer = document.createElement("div");
+    auraLayer.className = "tw-aura";
+    auraLayer.setAttribute("aria-hidden", "true");
+    for (var orbIdx = 1; orbIdx <= 3; orbIdx += 1) {
+      var orb = document.createElement("span");
+      orb.className = "tw-aura-orb tw-aura-orb-" + orbIdx;
+      auraLayer.appendChild(orb);
+    }
+    var scrim = document.createElement("span");
+    scrim.className = "tw-aura-scrim";
+    auraLayer.appendChild(scrim);
+    shell.appendChild(auraLayer);
+
+    var content = document.createElement("div");
+    content.className = "tw-persona-content";
+
+    var kicker = document.createElement("p");
+    kicker.className = "tw-persona-kicker";
+    kicker.textContent = options.kicker || "PERSONALIDAD FINANCIERA";
+    content.appendChild(kicker);
+
+    var hasFullProfile = Boolean(
+      data &&
+        typeof data.code === "string" &&
+        data.code.length === 4 &&
+        Array.isArray(data.traits) &&
+        data.traits.length > 0
+    );
+
+    if (!hasFullProfile) {
+      var fallbackTitle = document.createElement("h2");
+      fallbackTitle.className = "tw-persona-title";
+      fallbackTitle.textContent =
+        (data && data.title) || summary.archetype_title || "Vuestro Estilo Tricount";
+      content.appendChild(fallbackTitle);
+
+      var fallbackSub = document.createElement("p");
+      fallbackSub.className = "tw-persona-desc";
+      fallbackSub.textContent =
+        (data && data.description) || summary.archetype_subtitle || "";
+      content.appendChild(fallbackSub);
+
+      shell.appendChild(content);
+      container.appendChild(shell);
+      return { isLegacyFallback: true };
+    }
+
+    var codeRow = document.createElement("div");
+    codeRow.className = "tw-persona-code";
+    codeRow.setAttribute("aria-label", "Código financiero " + data.code);
+
+    var legendList = Array.isArray(data.legend) ? data.legend : [];
+    for (var i = 0; i < 4; i += 1) {
+      var leg = legendList[i] || { letter: data.code.charAt(i), label: "", detail: "" };
+      var tile = document.createElement("div");
+      tile.className = "tw-persona-letter-card";
+      if (leg.detail) {
+        tile.title = leg.detail;
+      }
+
+      var b = document.createElement("b");
+      b.textContent = String(leg.letter || data.code.charAt(i));
+      tile.appendChild(b);
+
+      var small = document.createElement("small");
+      small.textContent = String(leg.label || "");
+      tile.appendChild(small);
+
+      codeRow.appendChild(tile);
+    }
+    content.appendChild(codeRow);
+
+    var titleEl = document.createElement("h2");
+    titleEl.className = "tw-persona-title";
+    titleEl.textContent = String(data.title || "");
+    content.appendChild(titleEl);
+
+    if (data.tagline) {
+      var taglineEl = document.createElement("p");
+      taglineEl.className = "tw-persona-tagline";
+      taglineEl.textContent = String(data.tagline);
+      content.appendChild(taglineEl);
+    }
+
+    if (data.description) {
+      var descEl = document.createElement("p");
+      descEl.className = "tw-persona-desc";
+      descEl.textContent = String(data.description);
+      content.appendChild(descEl);
+    }
+
+    var traitsWrap = document.createElement("div");
+    traitsWrap.className = "tw-traits";
+
+    for (var tIdx = 0; tIdx < data.traits.length; tIdx += 1) {
+      var trait = data.traits[tIdx];
+      var domSide = trait.dominant_side === "left" ? "left" : "right";
+      var domPct = Math.max(
+        0,
+        Math.min(100, Math.round(Number(trait.dominant_pct != null ? trait.dominant_pct : trait.score || 0)))
+      );
+
+      var row = document.createElement("div");
+      row.className = "tw-trait-row";
+
+      var poles = document.createElement("div");
+      poles.className = "tw-trait-poles";
+
+      var leftPole = document.createElement("span");
+      leftPole.className = "tw-trait-pole is-left" + (domSide === "left" ? " is-dominant" : "");
+      leftPole.textContent = String(trait.left_letter || "") + " · " + String(trait.left_label || "");
+
+      var pctEl = document.createElement("span");
+      pctEl.className = "tw-trait-pct";
+      pctEl.setAttribute("data-count", String(domPct));
+      pctEl.setAttribute("data-count-format", "pct");
+      pctEl.setAttribute("data-count-decimals", "0");
+      pctEl.setAttribute("data-count-final", domPct + "%");
+      pctEl.setAttribute("data-count-duration", "820");
+      pctEl.setAttribute("data-count-delay", String(120 + tIdx * 90));
+      pctEl.setAttribute("data-declarative", "manual");
+      pctEl.textContent = "0%";
+
+      var rightPole = document.createElement("span");
+      rightPole.className = "tw-trait-pole is-right" + (domSide === "right" ? " is-dominant" : "");
+      rightPole.textContent = String(trait.right_label || "") + " · " + String(trait.right_letter || "");
+
+      poles.appendChild(leftPole);
+      poles.appendChild(pctEl);
+      poles.appendChild(rightPole);
+
+      var track = document.createElement("div");
+      track.className = "tw-trait-track";
+      track.setAttribute("role", "progressbar");
+      track.setAttribute(
+        "aria-label",
+        String(trait.label || "") +
+          ": " +
+          (domSide === "left" ? String(trait.left_label || "") : String(trait.right_label || "")) +
+          " " +
+          domPct +
+          "%"
+      );
+      track.setAttribute("aria-valuemin", "0");
+      track.setAttribute("aria-valuemax", "100");
+      track.setAttribute("aria-valuenow", String(domPct));
+
+      var fill = document.createElement("span");
+      fill.className = "tw-trait-fill " + (domSide === "left" ? "is-from-left" : "is-from-right");
+      fill.setAttribute("data-w", String(domPct));
+      fill.setAttribute("data-w-duration", "780");
+      fill.setAttribute("data-w-delay", String(160 + tIdx * 90));
+      fill.setAttribute("data-declarative", "manual");
+
+      track.appendChild(fill);
+      row.appendChild(poles);
+      row.appendChild(track);
+      traitsWrap.appendChild(row);
+    }
+
+    content.appendChild(traitsWrap);
+    shell.appendChild(content);
+    container.appendChild(shell);
+
+    return {
+      isLegacyFallback: false,
+      code: data.code
+    };
+  }
+
+  function animatePersonality(container, opts) {
+    if (!container) {
+      return null;
+    }
+    var options = opts || {};
+
+    if (isReducedMotion()) {
+      runDeclarativeAnimations(container, { includeManual: true, force: true });
+      return null;
+    }
+
+    if (gsapLib) {
+      var tl = options.timeline || gsapLib.timeline();
+      var ownsTimeline = !options.timeline;
+      var pos = typeof options.position !== "undefined" ? options.position : undefined;
+
+      var letterCards = Array.prototype.slice.call(container.querySelectorAll(".tw-persona-letter-card"));
+      var titleEl = container.querySelector(".tw-persona-title");
+      var taglineEl = container.querySelector(".tw-persona-tagline");
+      var descEl = container.querySelector(".tw-persona-desc");
+      var traitRows = Array.prototype.slice.call(container.querySelectorAll(".tw-trait-row"));
+
+      if (letterCards.length > 0) {
+        tl.fromTo(
+          letterCards,
+          { y: 18, scale: 0.84, opacity: 0 },
+          {
+            y: 0,
+            scale: 1,
+            opacity: 1,
+            duration: 0.48,
+            stagger: 0.08,
+            ease: EASE_STAMP,
+            clearProps: "transform"
+          },
+          pos
+        );
+      }
+
+      var textTargets = [titleEl, taglineEl, descEl].filter(Boolean);
+      if (textTargets.length > 0) {
+        tl.fromTo(
+          textTargets,
+          { y: 14, opacity: 0 },
+          {
+            y: 0,
+            opacity: 1,
+            duration: 0.45,
+            stagger: 0.07,
+            ease: EASE_EDITORIAL,
+            clearProps: "transform"
+          },
+          letterCards.length > 0 ? "-=0.22" : pos
+        );
+      }
+
+      if (traitRows.length > 0) {
+        tl.fromTo(
+          traitRows,
+          { y: 10, opacity: 0 },
+          {
+            y: 0,
+            opacity: 1,
+            duration: 0.36,
+            stagger: 0.06,
+            ease: EASE_EDITORIAL,
+            clearProps: "transform"
+          },
+          "-=0.18"
+        );
+      }
+
+      runDeclarativeAnimations(container, {
+        timeline: tl,
+        position: "-=0.12",
+        includeManual: true,
+        force: true
+      });
+
+      if (ownsTimeline) {
+        trackSubAnimation(tl);
+      }
+      return tl;
+    }
+
+    runDeclarativeAnimations(container, { includeManual: true, force: true });
+    return null;
+  }
+
+  var patternsApi = {
+    renderMiniCalendars: renderMiniCalendars,
+    animateMiniCalendars: animateMiniCalendars,
+    typewrite: typewrite,
+    renderPersonality: renderPersonality,
+    animatePersonality: animatePersonality
+  };
+
+  /* ------------------------------------------------------------------------
      Header, Progress Bars & Chapter Drawer
      ------------------------------------------------------------------------ */
 
@@ -2033,10 +3127,12 @@
   function updatePauseUi() {
     var isLast = totalSlides === 0 || state.currentIndex === totalSlides - 1;
     var showPausedBadge = Boolean(state.manualPaused || state.holdPaused);
+    var playbackPaused = isPlaybackPaused();
     var effectivelyPaused =
       state.manualPaused || state.holdPaused || state.drawerOpen || document.hidden || isLast;
     if (playerEl) {
       playerEl.classList.toggle("is-paused", showPausedBadge);
+      playerEl.classList.toggle("is-playback-paused", playbackPaused);
     }
     if (pauseBadge) {
       pauseBadge.classList.toggle("is-hidden", !showPausedBadge);
@@ -2154,6 +3250,7 @@
 
     state.lastDirection = dir;
     state.currentIndex = clamped;
+    state.slideVisitId += 1;
     state.elapsedMs = 0;
     hasEnteredSlide = true;
 
@@ -2201,6 +3298,10 @@
 
     if (currentDef && typeof currentDef.onEnter === "function") {
       currentDef.onEnter(sharedContext);
+    }
+
+    if (slides[clamped] && (!currentDef || currentDef.declarative !== false)) {
+      runDeclarativeAnimations(slides[clamped]);
     }
 
     syncProgressBars();
@@ -2606,6 +3707,9 @@
     syncSlideTimelinePause: syncSlideTimelinePause,
     updatePauseUi: updatePauseUi,
     animateValue: animateValue,
+    animateCounts: animateCounts,
+    animateWidths: animateWidths,
+    runDeclarativeAnimations: runDeclarativeAnimations,
     triggerBump: triggerBump,
     getSlideCount: function () {
       return totalSlides;
@@ -2628,7 +3732,11 @@
       smallestExpense: smallestExpense,
       habits: habits,
       summary: summary,
+      firstExpense: firstExpense,
+      calendar: calendar,
+      personality: personality,
       player: playerController,
+      patterns: patternsApi,
       audio: audioController,
       helpers: helpers,
       gsap: gsapLib,
@@ -2701,6 +3809,7 @@
     registerTheme: registerTheme,
     helpers: helpers,
     audio: audioController,
+    patterns: patternsApi,
     getContext: function () {
       return sharedContext;
     }

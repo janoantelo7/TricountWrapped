@@ -886,6 +886,431 @@ body {
   }
 }
 
+/* ==========================================================================
+   Reusable Visual & Animation Pattern Primitives (.tw-*)
+   Token-driven so any annual theme can override palette variables cleanly.
+   ========================================================================== */
+
+/* 1. 12 Mini-Calendars Cascading Heatmap */
+.tw-cal-caption {
+  margin: 0 0 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  opacity: 0.78;
+}
+
+.tw-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px 8px;
+  width: 100%;
+}
+
+.tw-cal-month {
+  min-width: 0;
+}
+
+.tw-cal-month-name {
+  margin-bottom: 4px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.72;
+}
+
+.tw-cal-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.tw-cal-day {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: var(--tw-cal-lvl-0, rgba(255, 255, 255, 0.09));
+  transform-origin: center center;
+}
+
+.tw-cal-day.is-pad {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.tw-cal-day[data-level="1"] {
+  background: var(--tw-cal-lvl-1, rgba(133, 133, 232, 0.38));
+}
+
+.tw-cal-day[data-level="2"] {
+  background: var(--tw-cal-lvl-2, rgba(133, 133, 232, 0.68));
+}
+
+.tw-cal-day[data-level="3"] {
+  background: var(--tw-cal-lvl-3, #8585e8);
+}
+
+.tw-cal-day[data-level="4"] {
+  background: var(--tw-cal-lvl-4, #ff5e3a);
+}
+
+button.tw-cal-day.is-active {
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+button.tw-cal-day.is-active:focus-visible {
+  outline: 1.5px solid var(--tw-cal-focus, #ffffff);
+  outline-offset: 1px;
+}
+
+.tw-cal-day.is-streak {
+  box-shadow: 0 0 0 1.25px var(--tw-cal-streak-ring, #ffd166);
+}
+
+.tw-cal-day.is-selected {
+  box-shadow: 0 0 0 1.75px var(--tw-cal-selected-ring, #ffffff);
+  transform: scale(1.22);
+  z-index: 2;
+}
+
+@keyframes twCalPop {
+  from {
+    opacity: 0;
+    transform: scale(0.32);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+#story-player:not(.has-gsap) .tw-cal-day:not(.is-pad) {
+  opacity: 0;
+}
+
+#story-player:not(.has-gsap) .slide.is-active .tw-cal-day:not(.is-pad) {
+  animation: twCalPop 0.4s cubic-bezier(0.26, 1.5, 0.42, 1) both;
+  animation-delay: var(--tw-cal-delay, 0s);
+}
+
+/* 2. Typewriter Cursor */
+@keyframes twCursorBlink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+.tw-type-cursor {
+  display: inline-block;
+  width: 0.55em;
+  height: 1.08em;
+  margin-left: 2px;
+  vertical-align: -0.14em;
+  border-radius: 1px;
+  background: var(--tw-cursor-color, currentColor);
+  animation: twCursorBlink 0.95s steps(1) infinite;
+}
+
+.tw-type-cursor.is-done {
+  opacity: 0.72;
+}
+
+/* 3. Financial Personality Card, GPU-Friendly Radial Aura & 4 Bipolar Trait Bars */
+.tw-persona-shell {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--tw-persona-radius, 20px);
+  padding: 18px 16px 16px;
+  background: var(--tw-persona-bg, #121218);
+  color: var(--tw-persona-ink, #f7f4ec);
+  border: 1px solid var(--tw-persona-border, rgba(255, 255, 255, 0.14));
+}
+
+.tw-aura {
+  position: absolute;
+  inset: -24%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.tw-aura-orb {
+  position: absolute;
+  border-radius: 50%;
+  will-change: transform;
+  animation: twAuraDrift 10s ease-in-out infinite;
+}
+
+.tw-aura-orb-1 {
+  width: 82%;
+  aspect-ratio: 1;
+  top: -10%;
+  left: -12%;
+  background: radial-gradient(circle, var(--tw-aura-1, #6c4bff) 0%, transparent 68%);
+  opacity: 0.72;
+}
+
+.tw-aura-orb-2 {
+  width: 78%;
+  aspect-ratio: 1;
+  bottom: -14%;
+  right: -12%;
+  background: radial-gradient(circle, var(--tw-aura-2, #ff5e3a) 0%, transparent 68%);
+  opacity: 0.68;
+  animation-delay: -3.5s;
+}
+
+.tw-aura-orb-3 {
+  width: 64%;
+  aspect-ratio: 1;
+  top: 24%;
+  left: 22%;
+  background: radial-gradient(circle, var(--tw-aura-1, #6c4bff) 0%, transparent 72%);
+  opacity: 0.34;
+  animation-delay: -6.5s;
+}
+
+.tw-aura-scrim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at 50% 45%,
+    rgba(10, 10, 16, 0.36) 0%,
+    rgba(10, 10, 16, 0.72) 85%
+  );
+}
+
+@keyframes twAuraDrift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(4%, -5%, 0) scale(1.08);
+  }
+}
+
+.tw-persona-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tw-persona-kicker {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.84;
+}
+
+.tw-persona-code {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.tw-persona-letter-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 4px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  text-align: center;
+}
+
+.tw-persona-letter-card b {
+  font-family: var(--font-display);
+  font-size: clamp(22px, 6.8vw, 30px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.tw-persona-letter-card small {
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  opacity: 0.9;
+}
+
+.tw-persona-title {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: clamp(22px, 6.4vw, 28px);
+  font-weight: 900;
+  line-height: 1.06;
+  letter-spacing: -0.02em;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+}
+
+.tw-persona-tagline {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  opacity: 0.95;
+}
+
+.tw-persona-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.42;
+  opacity: 0.86;
+}
+
+.tw-traits {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 4px;
+}
+
+.tw-trait-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tw-trait-poles {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.tw-trait-pole {
+  opacity: 0.62;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tw-trait-pole.is-left {
+  text-align: left;
+}
+
+.tw-trait-pole.is-right {
+  text-align: right;
+}
+
+.tw-trait-pole.is-dominant {
+  opacity: 1;
+}
+
+.tw-trait-pct {
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 800;
+  opacity: 0.96;
+}
+
+.tw-trait-track {
+  position: relative;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+
+.tw-trait-track::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.tw-trait-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--tw-aura-1, #ffffff), var(--tw-aura-2, #ffffff));
+}
+
+.tw-trait-fill.is-from-left {
+  left: 0;
+}
+
+.tw-trait-fill.is-from-right {
+  right: 0;
+}
+
+/* Narrow screen tuning (320px-360px) */
+@media (max-width: 360px) {
+  .tw-cal-grid {
+    gap: 7px 5px;
+  }
+
+  .tw-cal-month-name {
+    font-size: 8px;
+  }
+
+  .tw-cal-days {
+    gap: 1.5px;
+  }
+
+  .tw-persona-shell {
+    padding: 14px 12px 13px;
+  }
+
+  .tw-persona-code {
+    gap: 5px;
+  }
+
+  .tw-persona-letter-card {
+    padding: 7px 2px 6px;
+  }
+
+  .tw-persona-letter-card small {
+    font-size: 7.5px;
+  }
+
+  .tw-trait-poles {
+    font-size: 8.5px;
+    gap: 4px;
+  }
+}
+
+/* Playback pause sync (manual pause, press-and-hold, drawer open, hidden tab) */
+#story-player.is-playback-paused .tw-aura-orb,
+#story-player.is-playback-paused .tw-type-cursor,
+#story-player.is-playback-paused .tw-cal-day {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -901,5 +1326,17 @@ body {
 
   #btn-sound.is-sound-armed {
     animation: none !important;
+  }
+
+  .tw-cal-day:not(.is-pad) {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+  }
+
+  .tw-aura-orb,
+  .tw-type-cursor {
+    animation: none !important;
+    transform: none !important;
   }
 }

@@ -770,8 +770,8 @@ class TestAnalytics(unittest.TestCase):
         payload = report.to_dict()
 
         # Schema version contract
-        self.assertEqual(REPORT_SCHEMA_VERSION, "1.1")
-        self.assertEqual(payload["meta"]["schema_version"], "1.1")
+        self.assertEqual(REPORT_SCHEMA_VERSION, "1.2")
+        self.assertEqual(payload["meta"]["schema_version"], "1.2")
 
         # Total: 0.10 + 0.20 + 3.50 + 4.50 + 65.00 + 320.00 + 240.00 + 54.00 + 70.00 + 100.00 = 857.30
         self.assertEqual(payload["totals"]["expense_count"], 10)
@@ -1518,11 +1518,404 @@ class TestAnalytics(unittest.TestCase):
             expenses=expenses,
         )
         payload = build_wrapped_report(data, year=2026).to_dict()
-        self.assertEqual(payload["meta"]["schema_version"], "1.1")
+        self.assertEqual(payload["meta"]["schema_version"], "1.2")
         self.assertEqual(payload["rivalry"]["top_by_count_id"], "p-freq")
         self.assertEqual(payload["rivalry"]["top_by_amount_id"], "p-big")
         self.assertEqual(payload["rivalry"]["top_by_count_name"], "Alex")
         self.assertEqual(payload["rivalry"]["top_by_amount_name"], "Alex")
+
+    def test_first_expense_selection_tie_breaking_and_edge_cases(self) -> None:
+        """Verify FirstExpense uses Expense.date, breaks ties deterministically, and handles edge cases."""
+        participants = (
+            Participant(id="p1", name="Alex"),
+            Participant(id="p2", name="Lucía"),
+        )
+        expenses = (
+            # Excluded earlier entries must be ignored
+            _make_expense(
+                exp_id="0",
+                description="Borrado primero",
+                raw_amount="-9.00",
+                date_str="2026-01-01 08:00:00",
+                status="DELETED",
+            ),
+            _make_expense(
+                exp_id="0b",
+                description="Reembolso",
+                raw_amount="-20.00",
+                date_str="2026-01-01 09:00:00",
+                transaction_type="BALANCE",
+            ),
+            # Exact timestamp tie: exp_id "2" must beat "3" deterministically
+            _make_expense(
+                exp_id="3",
+                description="Segundo en empate",
+                raw_amount="-15.00",
+                date_str="2026-01-04 10:00:00",
+                created_str="2026-01-01 00:01:00",
+                payer_id="p2",
+                payer_name="Lucía",
+            ),
+            _make_expense(
+                exp_id="2",
+                description="  Desayuno   inaugural ☕  ",
+                raw_amount="-12.40",
+                date_str="2026-01-04 10:00:00",
+                created_str="2026-12-30 22:00:00",
+                payer_id="p1",
+                payer_name="Alex",
+                category="FOOD_AND_DRINK",
+                allocations=(
+                    Allocation(
+                        participant_id="p1",
+                        amount=Decimal("6.20"),
+                        allocation_type="RATIO",
+                    ),
+                    Allocation(
+                        participant_id="p2",
+                        amount=Decimal("6.20"),
+                        allocation_type="RATIO",
+                    ),
+                ),
+            ),
+            # Earlier created timestamp, later real date -> must NOT win
+            _make_expense(
+                exp_id="1",
+                description="Más tarde pero creado antes",
+                raw_amount="-8.00",
+                date_str="2026-02-01 12:00:00",
+                created_str="2025-12-31 23:59:59",
+                payer_id="p1",
+                payer_name="Alex",
+            ),
+        )
+        data = TricountData(
+            id="t-first",
+            title="Inicio",
+            currency="EUR",
+            emoji="☕",
+            participants=participants,
+            expenses=expenses,
+        )
+        report = build_wrapped_report(data, year=2026)
+        self.assertIsNotNone(report.first_expense)
+        assert report.first_expense is not None
+        first = report.first_expense
+        self.assertEqual(first.description, "Desayuno inaugural ☕")
+        self.assertEqual(first.amount, Decimal("12.40"))
+        self.assertEqual(first.amount_formatted, "12,40 €")
+        self.assertEqual(first.date, "2026-01-04")
+        self.assertEqual(first.date_formatted, "4 ene 2026")
+        self.assertEqual(first.date_long_formatted, "4 de enero de 2026")
+        self.assertEqual(first.payer_id, "p1")
+        self.assertEqual(first.payer_name, "Alex")
+        self.assertEqual(first.participants, ("Alex", "Lucía"))
+        self.assertEqual(first.participant_count, 2)
+        self.assertEqual(first.category, "Restaurantes y bares")
+        self.assertEqual(first.days_into_year, 4)
+
+        # Empty description & missing allocations edge case
+        minimal = TricountData(
+            id="t-first-min",
+            title="Min",
+            currency="EUR",
+            emoji=None,
+            participants=(Participant(id="p1", name="Alex"),),
+            expenses=(
+                _make_expense(
+                    exp_id="9",
+                    description="   ",
+                    raw_amount="-5.00",
+                    date_str="2026-03-01 12:00:00",
+                    category="OTHER",
+                    allocations=(),
+                ),
+            ),
+        )
+        min_report = build_wrapped_report(minimal, year=2026)
+        assert min_report.first_expense is not None
+        self.assertEqual(min_report.first_expense.description, "Sin descripción")
+        self.assertEqual(min_report.first_expense.participants, ())
+        self.assertEqual(min_report.first_expense.participant_count, 0)
+        self.assertEqual(min_report.first_expense.category, "Otro")
+        self.assertEqual(min_report.first_expense.category_key, "otro")
+
+    def test_calendar_report_leap_year_streak_quantiles_and_multi_year(self) -> None:
+        """Verify CalendarReport leap years, Monday=0 weekdays, streak flags, degenerate quantiles, and --year all."""
+        participants = (Participant(id="p1", name="Alex"),)
+
+        # 1. Leap year 2024 with Feb 29, 3-day streak, variance quantiles, and excluded entries
+        leap_expenses = (
+            _make_expense(exp_id="1", raw_amount="-10.00", date_str="2024-02-28 10:00:00"),
+            _make_expense(exp_id="2", raw_amount="-25.00", date_str="2024-02-29 14:00:00"),
+            _make_expense(exp_id="3", raw_amount="-150.00", date_str="2024-03-01 18:00:00"),
+            _make_expense(exp_id="4", raw_amount="-5.00", date_str="2024-01-01 09:00:00"),
+            _make_expense(
+                exp_id="5",
+                raw_amount="-999.00",
+                date_str="2024-06-15 12:00:00",
+                status="DELETED",
+            ),
+            _make_expense(
+                exp_id="6",
+                raw_amount="-50.00",
+                date_str="2024-06-16 12:00:00",
+                transaction_type="BALANCE",
+            ),
+            _make_expense(
+                exp_id="7",
+                raw_amount="50.00",
+                date_str="2024-06-17 12:00:00",
+                transaction_type="INCOME",
+            ),
+        )
+        leap_report = build_wrapped_report(
+            TricountData(
+                id="t-leap",
+                title="Bisiesto",
+                currency="EUR",
+                emoji=None,
+                participants=participants,
+                expenses=leap_expenses,
+            ),
+            year=2024,
+        )
+        cal = leap_report.calendar
+        self.assertIsNotNone(cal)
+        assert cal is not None
+        self.assertEqual(cal.display_year, 2024)
+        self.assertFalse(cal.is_multi_year)
+        self.assertEqual(cal.days_in_display_year, 366)
+        self.assertEqual(len(cal.months), 12)
+        self.assertEqual(cal.months[0].first_weekday, 0)  # 2024-01-01 is Monday
+        self.assertEqual(cal.months[1].days_in_month, 29)  # Feb 2024 leap year
+        self.assertEqual(cal.months[1].first_weekday, 3)  # 2024-02-01 is Thursday
+        self.assertIn("2024-02-29", cal.days)
+        self.assertNotIn("2024-06-15", cal.days)
+        self.assertNotIn("2024-06-16", cal.days)
+        self.assertNotIn("2024-06-17", cal.days)
+        self.assertEqual(
+            sum((item.total for item in cal.days.values()), Decimal("0.00")),
+            leap_report.totals.total_spent,
+        )
+        self.assertEqual(
+            sum(item.count for item in cal.days.values()),
+            leap_report.totals.expense_count,
+        )
+        streak_days = [iso for iso, item in cal.days.items() if item.in_longest_streak]
+        self.assertEqual(streak_days, ["2024-02-28", "2024-02-29", "2024-03-01"])
+        self.assertEqual(len(streak_days), leap_report.habits.longest_streak.days)
+        self.assertEqual(cal.days["2024-03-01"].intensity, 4)
+        self.assertIsNotNone(cal.busiest_day)
+        assert cal.busiest_day is not None
+        self.assertEqual(cal.busiest_day.date, "2024-03-01")
+
+        # 2. Non-leap 2026 + degenerate zero-variance quantile -> intensity == 3
+        zero_var_report = build_wrapped_report(
+            TricountData(
+                id="t-zero-var",
+                title="Uniforme",
+                currency="EUR",
+                emoji=None,
+                participants=participants,
+                expenses=(
+                    _make_expense(exp_id="1", raw_amount="-20.00", date_str="2026-01-01 10:00:00"),
+                    _make_expense(exp_id="2", raw_amount="-20.00", date_str="2026-02-01 10:00:00"),
+                ),
+            ),
+            year=2026,
+        )
+        assert zero_var_report.calendar is not None
+        self.assertEqual(zero_var_report.calendar.days_in_display_year, 365)
+        self.assertEqual(zero_var_report.calendar.months[0].first_weekday, 3)  # 2026-01-01 Thu
+        self.assertEqual(zero_var_report.calendar.months[1].first_weekday, 6)  # 2026-02-01 Sun
+        self.assertEqual(zero_var_report.calendar.months[1].days_in_month, 28)
+        self.assertEqual(zero_var_report.calendar.days["2026-01-01"].intensity, 3)
+        self.assertEqual(zero_var_report.calendar.days["2026-02-01"].intensity, 3)
+
+        # 3. Multi-year --year all picks dominant display_year & preserves all active days
+        multi_report = build_wrapped_report(
+            TricountData(
+                id="t-multi-cal",
+                title="Multi",
+                currency="EUR",
+                emoji=None,
+                participants=participants,
+                expenses=(
+                    _make_expense(exp_id="1", raw_amount="-50.00", date_str="2024-12-31 12:00:00"),
+                    _make_expense(exp_id="2", raw_amount="-30.00", date_str="2025-02-02 12:00:00"),
+                    _make_expense(exp_id="3", raw_amount="-40.00", date_str="2025-05-05 12:00:00"),
+                    _make_expense(exp_id="4", raw_amount="-60.00", date_str="2025-08-08 12:00:00"),
+                ),
+            ),
+            year="all",
+        )
+        assert multi_report.calendar is not None
+        self.assertTrue(multi_report.calendar.is_multi_year)
+        self.assertEqual(multi_report.calendar.years, (2024, 2025))
+        self.assertEqual(multi_report.calendar.display_year, 2025)
+        self.assertEqual(multi_report.calendar.active_days, 4)
+        self.assertEqual(multi_report.calendar.display_year_active_days, 3)
+        self.assertIn("2024-12-31", multi_report.calendar.days)
+        self.assertIn("2025-08-08", multi_report.calendar.days)
+
+    def test_personality_report_axes_archetypes_solo_and_non_eur_fallback(self) -> None:
+        """Verify PersonalityReport 4-letter MBTI axes, N=1/2/3 balance, non-EUR fallback, and single expense."""
+        # 1. N=2 balanced 50/50, weekend-heavy (Sat), single-month peak (P), high ticket (G) -> EFPG
+        couple = (Participant(id="p1", name="Alex"), Participant(id="p2", name="Lucía"))
+        efpg_report = build_wrapped_report(
+            TricountData(
+                id="t-efpg",
+                title="Escapada",
+                currency="EUR",
+                emoji=None,
+                participants=couple,
+                expenses=(
+                    _make_expense(
+                        exp_id="1",
+                        raw_amount="-120.00",
+                        date_str="2026-07-04 14:00:00",  # Saturday
+                        payer_id="p1",
+                        payer_name="Alex",
+                    ),
+                    _make_expense(
+                        exp_id="2",
+                        raw_amount="-120.00",
+                        date_str="2026-07-05 14:00:00",  # Sunday
+                        payer_id="p2",
+                        payer_name="Lucía",
+                    ),
+                ),
+            ),
+            year=2026,
+        )
+        p_efpg = efpg_report.personality
+        self.assertIsNotNone(p_efpg)
+        assert p_efpg is not None
+        self.assertEqual(p_efpg.code, "EFPG")
+        self.assertRegex(p_efpg.code, r"^[EC][FD][RP][GM]$")
+        self.assertFalse(p_efpg.is_solo)
+        self.assertEqual(len(p_efpg.legend), 4)
+        self.assertEqual(len(p_efpg.traits), 4)
+        self.assertEqual(len(p_efpg.aura_colors), 2)
+        for color in p_efpg.aura_colors:
+            self.assertRegex(color, r"^#[0-9A-Fa-f]{6}$")
+        for trait in p_efpg.traits:
+            self.assertIsInstance(trait.score, int)
+            self.assertGreaterEqual(trait.score, 0)
+            self.assertLessEqual(trait.score, 100)
+            self.assertEqual(trait.left_pct + trait.right_pct, 100)
+
+        # 2. N=3 balanced 34/33/33 -> E; skewed 80/10/10 -> C
+        trio = (
+            Participant(id="p1", name="Alex"),
+            Participant(id="p2", name="Lucía"),
+            Participant(id="p3", name="Marcos"),
+        )
+        trio_bal = build_wrapped_report(
+            TricountData(
+                id="t-trio-bal",
+                title="Trío Equilibrado",
+                currency="EUR",
+                emoji=None,
+                participants=trio,
+                expenses=(
+                    _make_expense(exp_id="1", raw_amount="-34.00", date_str="2026-01-05 10:00:00", payer_id="p1", payer_name="Alex"),
+                    _make_expense(exp_id="2", raw_amount="-33.00", date_str="2026-02-02 10:00:00", payer_id="p2", payer_name="Lucía"),
+                    _make_expense(exp_id="3", raw_amount="-33.00", date_str="2026-03-02 10:00:00", payer_id="p3", payer_name="Marcos"),
+                ),
+            ),
+            year=2026,
+        )
+        assert trio_bal.personality is not None
+        self.assertTrue(trio_bal.personality.code.startswith("E"))
+
+        trio_skew = build_wrapped_report(
+            TricountData(
+                id="t-trio-skew",
+                title="Trío Capitán",
+                currency="EUR",
+                emoji=None,
+                participants=trio,
+                expenses=(
+                    _make_expense(exp_id="1", raw_amount="-80.00", date_str="2026-01-05 10:00:00", payer_id="p1", payer_name="Alex"),
+                    _make_expense(exp_id="2", raw_amount="-10.00", date_str="2026-02-02 10:00:00", payer_id="p2", payer_name="Lucía"),
+                    _make_expense(exp_id="3", raw_amount="-10.00", date_str="2026-03-02 10:00:00", payer_id="p3", payer_name="Marcos"),
+                ),
+            ),
+            year=2026,
+        )
+        assert trio_skew.personality is not None
+        self.assertTrue(trio_skew.personality.code.startswith("C"))
+
+        # 3. N=1 solo single-expense micro ticket on Monday -> CDPM + solo-aware Spanish copy
+        solo_report = build_wrapped_report(
+            TricountData(
+                id="t-solo",
+                title="Solo",
+                currency="EUR",
+                emoji=None,
+                participants=(Participant(id="p1", name="Alex"),),
+                expenses=(
+                    _make_expense(
+                        exp_id="1",
+                        raw_amount="-4.50",
+                        date_str="2026-01-05 09:00:00",  # Monday
+                        payer_id="p1",
+                        payer_name="Alex",
+                    ),
+                ),
+            ),
+            year=2026,
+        )
+        assert solo_report.personality is not None
+        self.assertTrue(solo_report.personality.is_solo)
+        self.assertEqual(solo_report.personality.code, "CDPM")
+        self.assertNotIn("os repartís", solo_report.personality.description.lower())
+        self.assertEqual(solo_report.personality.legend[0].label, "Solitario")
+
+        # 4. Non-EUR currency (JPY) fallback on ticket axis (high-concentration -> G, uniform -> M, single -> 50/G)
+        jpy_single = build_wrapped_report(
+            TricountData(
+                id="t-jpy-1",
+                title="Tokio",
+                currency="JPY",
+                emoji=None,
+                participants=(Participant(id="p1", name="Alex"),),
+                expenses=(
+                    _make_expense(exp_id="1", raw_amount="-1500.00", currency="JPY", date_str="2026-04-06 12:00:00"),
+                ),
+            ),
+            year=2026,
+        )
+        assert jpy_single.personality is not None
+        ticket_trait_single = [t for t in jpy_single.personality.traits if t.key == "ticket"][0]
+        self.assertEqual(ticket_trait_single.score, 50)
+        self.assertEqual(jpy_single.personality.code[3], "G")
+
+        jpy_uniform = build_wrapped_report(
+            TricountData(
+                id="t-jpy-u",
+                title="Tokio Uniforme",
+                currency="JPY",
+                emoji=None,
+                participants=(Participant(id="p1", name="Alex"),),
+                expenses=tuple(
+                    _make_expense(
+                        exp_id=str(i),
+                        raw_amount="-1000.00",
+                        currency="JPY",
+                        date_str=f"2026-04-0{i} 12:00:00",
+                    )
+                    for i in range(1, 6)
+                ),
+            ),
+            year=2026,
+        )
+        assert jpy_uniform.personality is not None
+        ticket_trait_uniform = [t for t in jpy_uniform.personality.traits if t.key == "ticket"][0]
+        self.assertEqual(ticket_trait_uniform.score, 0)
+        self.assertEqual(jpy_uniform.personality.code[3], "M")
 
 
 class TestMockAndRendererAndCli(unittest.TestCase):
@@ -1594,7 +1987,7 @@ class TestMockAndRendererAndCli(unittest.TestCase):
 
         report = build_wrapped_report(mock_data, year=2026)
         payload = report.to_dict()
-        self.assertEqual(payload["meta"]["schema_version"], "1.1")
+        self.assertEqual(payload["meta"]["schema_version"], "1.2")
         self.assertEqual(payload["meta"]["year"], 2026)
         self.assertEqual(payload["monthly"]["peak_month"]["month"], 8)
         self.assertGreaterEqual(payload["habits"]["longest_streak"]["days"], 6)
@@ -2125,6 +2518,212 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             self.assertIn("backdrop:", custom_html)
             self.assertEqual(len(re.findall(r"<script>", custom_html)), 2)
             self.assertNotIn("GreenSock", custom_html)
+
+    def _assert_visual_patterns_contract(self, html_text: str) -> None:
+        """Verify shared declarative animation helpers, ctx.patterns APIs, CSS primitives, and schema 1.2 payload."""
+        self._assert_html_is_strictly_offline(html_text)
+        self._assert_theme_agnostic_shell(html_text)
+        embedded = self._extract_embedded_report(html_text)
+        self.assertIn("first_expense", embedded)
+        self.assertIn("calendar", embedded)
+        self.assertIn("personality", embedded)
+        self.assertIsNotNone(embedded["first_expense"])
+        self.assertIsNotNone(embedded["calendar"])
+        self.assertIsNotNone(embedded["personality"])
+
+        shell_only = self._strip_embedded_report_json(html_text)
+        for hook in (
+            "runDeclarativeAnimations",
+            "animateCounts",
+            "animateWidths",
+            "is-playback-paused",
+            "renderMiniCalendars",
+            "animateMiniCalendars",
+            "typewrite",
+            "renderPersonality",
+            "animatePersonality",
+            "playCueType",
+            "tw-cal-grid",
+            "tw-type-cursor",
+            "tw-persona-shell",
+            "tw-aura-orb",
+            "tw-trait-fill",
+        ):
+            self.assertIn(hook, shell_only)
+
+    def test_declarative_helpers_and_visual_patterns_contract(self) -> None:
+        """Verify [data-count], [data-w], and ctx.patterns work across GSAP and zero-vendor themes."""
+        report = build_wrapped_report(generate_mock_tricount(year=2026, seed=42), year=2026)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+
+            # 1. Bundled 2026-op-art theme keeps 3 inline <script> tags (with GSAP) and exposes patterns contract.
+            op_art_path = tmp_root / "op_art_patterns.html"
+            render_wrapped_html(report, op_art_path, theme="2026-op-art")
+            op_art_html = op_art_path.read_text(encoding="utf-8")
+            self._assert_visual_patterns_contract(op_art_html)
+            self.assertEqual(len(re.findall(r"<script>", op_art_html)), 3)
+
+            # 2. Synthetic custom 3-slide theme with vendor_js=[] (no GSAP, 2 inline <script> tags)
+            custom_templates = tmp_root / "templates"
+            custom_templates.mkdir()
+            for shared_file in ("shell.html", "shell.css", "player.js"):
+                shutil.copy2(DEFAULT_TEMPLATES_DIR / shared_file, custom_templates / shared_file)
+
+            mini_dir = custom_templates / "themes" / "patterns-mini-3"
+            mini_dir.mkdir(parents=True)
+            (mini_dir / "theme.json").write_text(
+                json.dumps(
+                    {
+                        "id": "patterns-mini-3",
+                        "name": "Patterns Mini Three",
+                        "year": 2027,
+                        "description": "Minimal zero-GSAP theme testing declarative helpers and ctx.patterns.",
+                        "template": "slides.html",
+                        "css": "theme.css",
+                        "js": "theme.js",
+                        "vendor_js": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (mini_dir / "slides.html").write_text(
+                '{% extends "shell.html" %}\n'
+                "{% block theme_slides %}\n"
+                '<article class="slide" data-slide="0">'
+                '<span id="m-typed"></span><span id="m-cur"></span>'
+                '<strong data-count="42" data-count-suffix="x">0</strong>'
+                '<span data-w="75"></span>'
+                "</article>\n"
+                '<article class="slide" data-slide="1"><div id="m-cal"></div></article>\n'
+                '<article class="slide" data-slide="2"><div id="m-persona"></div></article>\n'
+                "{% endblock %}\n",
+                encoding="utf-8",
+            )
+            (mini_dir / "theme.css").write_text(".patterns-mini-marker { color: inherit; }\n", encoding="utf-8")
+            (mini_dir / "theme.js").write_text(
+                "(function () {\n"
+                "  window.TricountPlayer.registerTheme({\n"
+                '    id: "patterns-mini-3",\n'
+                "    slides: [\n"
+                '      { id: "first", num: "01", name: "Primero", light: false, onEnter: function (ctx) { ctx.patterns.typewrite(document.getElementById("m-typed"), { text: ctx.firstExpense.description, cursorEl: document.getElementById("m-cur") }); } },\n'
+                '      { id: "cal", num: "02", name: "Mapa", light: false, onEnter: function (ctx) { ctx.patterns.animateMiniCalendars(document.getElementById("m-cal")); } },\n'
+                '      { id: "persona", num: "03", name: "Tipo", light: false, onEnter: function (ctx) { ctx.patterns.animatePersonality(document.getElementById("m-persona")); } }\n'
+                "    ],\n"
+                "    mount: function (ctx) {\n"
+                '      ctx.patterns.renderMiniCalendars(document.getElementById("m-cal"), ctx.calendar);\n'
+                '      ctx.patterns.renderPersonality(document.getElementById("m-persona"), ctx.personality);\n'
+                "    }\n"
+                "  });\n"
+                "})();\n",
+                encoding="utf-8",
+            )
+
+            custom_path = tmp_root / "patterns_mini_3.html"
+            render_wrapped_html(
+                report,
+                custom_path,
+                templates_dir=custom_templates,
+                theme="patterns-mini-3",
+            )
+            custom_html = custom_path.read_text(encoding="utf-8")
+            self._assert_visual_patterns_contract(custom_html)
+            self.assertIn('data-count="42"', custom_html)
+            self.assertIn('data-w="75"', custom_html)
+            self.assertEqual(len(re.findall(r"<script>", custom_html)), 2)
+            self.assertNotIn("GreenSock", custom_html)
+
+    def test_2027_chromatic_theme_smoke_and_variants(self) -> None:
+        """Smoke & offline tests for the bundled 2027-chromatic theme (9 slides, GSAP, solo, multi-year)."""
+        themes = {manifest.id: manifest for manifest in list_available_themes()}
+        self.assertIn("2027-chromatic", themes)
+        self.assertEqual(DEFAULT_THEME, "2026-op-art")
+        self.assertEqual(themes["2027-chromatic"].year, 2027)
+        self.assertIn("gsap.min.js", themes["2027-chromatic"].vendor_js)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+
+            # 1. Default 2-participant mock build
+            out_default = tmp_path / "chromatic_default.html"
+            proc_default = subprocess.run(
+                [
+                    sys.executable,
+                    "build_wrapped.py",
+                    "--mock",
+                    "--theme",
+                    "2027-chromatic",
+                    "--output",
+                    str(out_default),
+                ],
+                cwd=PROJECT_ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertEqual(proc_default.returncode, 0, msg=proc_default.stderr)
+            html_default = out_default.read_text(encoding="utf-8")
+            self._assert_visual_patterns_contract(html_default)
+            self._assert_web_share_and_desktop_polish_contract(html_default)
+            self.assertIn('data-theme="2027-chromatic"', html_default)
+            self.assertEqual(len(re.findall(r'data-slide=["\']\d+["\']', html_default)), 9)
+            self.assertEqual(len(re.findall(r"<script>", html_default)), 3)
+            self.assertIn("GreenSock", html_default)
+            self.assertIn("toDataURL", html_default)
+            self.assertIn(f'<span id="chr-poster-version">v{__version__}</span>', html_default)
+
+            # 2. Solo (--mock-participants 1) & 3-participant all-time (--year all) variants
+            for label, extra_args, expected_solo in (
+                ("solo", ["--mock-participants", "1"], True),
+                ("trio_all", ["--mock-participants", "3", "--year", "all"], False),
+            ):
+                out_var = tmp_path / f"chromatic_{label}.html"
+                proc_var = subprocess.run(
+                    [
+                        sys.executable,
+                        "build_wrapped.py",
+                        "--mock",
+                        *extra_args,
+                        "--theme",
+                        "2027-chromatic",
+                        "--output",
+                        str(out_var),
+                    ],
+                    cwd=PROJECT_ROOT,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                )
+                self.assertEqual(proc_var.returncode, 0, msg=proc_var.stderr)
+                html_var = out_var.read_text(encoding="utf-8")
+                self._assert_visual_patterns_contract(html_var)
+                embedded_var = self._extract_embedded_report(html_var)
+                self.assertEqual(embedded_var["personality"]["is_solo"], expected_solo)
+
+            # 3. XSS script-break safety on first_expense description in 2027-chromatic
+            xss_data = TricountData(
+                id="t-xss-chr",
+                title="Chromatic</script>",
+                currency="EUR",
+                emoji="✨",
+                participants=(Participant(id="p1", name="Alex"),),
+                expenses=(
+                    _make_expense(
+                        exp_id="1",
+                        description="</script><!--boom--> 🍕",
+                        raw_amount="-14.25",
+                        date_str="2026-01-02 10:00:00",
+                    ),
+                ),
+            )
+            xss_report = build_wrapped_report(xss_data, year=2026)
+            out_xss = tmp_path / "chromatic_xss.html"
+            render_wrapped_html(xss_report, out_xss, theme="2027-chromatic")
+            html_xss = out_xss.read_text(encoding="utf-8")
+            self._assert_visual_patterns_contract(html_xss)
+            embedded_xss = self._extract_embedded_report(html_xss)
+            self.assertEqual(embedded_xss["first_expense"]["description"], "</script><!--boom--> 🍕")
 
     def test_renderer_escapes_script_closing_tags(self) -> None:
         """Verify </script> inside expense descriptions cannot break embedded JSON."""
