@@ -25,7 +25,7 @@
         <!-- ================================================================
              SLIDE 1 (LIGHT PAPER): Editorial Cover with Warped Checkerboard
              ================================================================ -->
-        <article class="slide slide-cover slide-theme-light" data-slide="0" aria-hidden="false">
+        <article class="slide slide-cover slide-theme-light" data-slide="0" data-slide-id="cover" aria-hidden="false">
           <div class="slide-art" aria-hidden="true">
             <!-- Top warped op-art checkerboard band -->
             <svg class="art-checker-top" viewBox="0 0 390 48" preserveAspectRatio="none">
@@ -109,9 +109,72 @@
         </article>
 
         <!-- ================================================================
-             SLIDE 2 (DARK INK): The Grand Total with Concentric Corner Arcs
+             SLIDE 2 (DARK INK): The First Expense — Archival Typewriter Slip
              ================================================================ -->
-        <article class="slide slide-total slide-theme-dark" data-slide="1" aria-hidden="true">
+        <article class="slide slide-first slide-theme-dark" data-slide="1" data-slide-id="first-expense" aria-hidden="true">
+          <div class="slide-art" aria-hidden="true">
+            <svg class="art-first-lines" viewBox="0 0 390 760" preserveAspectRatio="none">
+              <path
+                class="ink-draw-path"
+                d="M -18 112 C 88 86, 178 164, 296 130 C 344 116, 370 84, 336 86 C 304 88, 308 160, 408 190 M -16 648 C 96 672, 184 584, 294 614 C 344 628, 368 656, 408 640"
+                fill="none"
+                stroke="#EFECE4"
+                stroke-width="1.15"
+                opacity="0.22"
+              />
+              <!-- Print registration crosshairs & archival margin ticks -->
+              <g class="art-first-marks" stroke="#EFECE4" stroke-width="1" opacity="0.32">
+                <line x1="354" y1="62" x2="368" y2="62" />
+                <line x1="361" y1="55" x2="361" y2="69" />
+                <line x1="22" y1="712" x2="36" y2="712" />
+                <line x1="29" y1="705" x2="29" y2="719" />
+                <line x1="370" y1="260" x2="380" y2="260" />
+                <line x1="370" y1="274" x2="376" y2="274" />
+                <line x1="370" y1="288" x2="380" y2="288" />
+              </g>
+            </svg>
+          </div>
+
+          <div class="slide-inner first-layout">
+            <div class="slide-head-block">
+              <span id="s-first-kicker" class="slide-kicker kicker-vermilion anim-fade-up" style="--delay: 40ms;">02 / DONDE EMPEZÓ TODO</span>
+              <h2 id="s-first-heading" class="slide-heading anim-fade-up" style="--delay: 110ms;">El primer ticket</h2>
+              <p id="s-first-date" class="first-date-lead anim-fade-up" style="--delay: 170ms;"></p>
+            </div>
+
+            <div id="s-first-card" class="first-proof-slip anim-scale-snap" style="--delay: 230ms;">
+              <div class="first-slip-header">
+                <span class="first-slip-stamp">PRUEBA #001</span>
+                <span id="s-first-day-tag" class="first-slip-day-tag tabular-nums"></span>
+              </div>
+
+              <div class="first-slip-rule" aria-hidden="true"></div>
+
+              <div class="first-slip-body">
+                <span class="first-prompt-mark" aria-hidden="true">&raquo;</span>
+                <span id="s-first-typed" class="first-typed-text"></span><span id="s-first-cursor" class="tw-type-cursor" aria-hidden="true"></span>
+              </div>
+
+              <div class="first-slip-ledger">
+                <div id="s-first-amount" class="first-slip-amount tabular-nums"></div>
+                <div class="first-slip-tags">
+                  <span id="s-first-payer" class="first-slip-tag"></span>
+                  <span id="s-first-category" class="first-slip-tag is-outline"></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="editorial-footnote first-footnote anim-fade-up" style="--delay: 440ms;">
+              <span class="footnote-mark is-vermilion" aria-hidden="true">*</span>
+              <p class="footnote-text" id="s-first-split-note"></p>
+            </div>
+          </div>
+        </article>
+
+        <!-- ================================================================
+             SLIDE 3 (DARK INK): The Grand Total with Concentric Corner Arcs
+             ================================================================ -->
+        <article class="slide slide-total slide-theme-dark" data-slide="2" data-slide-id="totals" aria-hidden="true">
           <div class="slide-art" aria-hidden="true">
             <!-- Top-right striped concentric corner arcs -->
             <svg class="art-arcs-tr" viewBox="0 0 260 260">
@@ -137,7 +200,7 @@
           </div>
 
           <div class="slide-inner total-layout">
-            <span class="slide-kicker kicker-periwinkle anim-fade-up" id="s2-kicker" style="--delay: 40ms;">02 / ENTRE TODOS</span>
+            <span class="slide-kicker kicker-periwinkle anim-fade-up" id="s2-kicker" style="--delay: 40ms;">03 / ENTRE TODOS</span>
             <p id="s2-lead" class="total-lead anim-fade-up" style="--delay: 110ms;">Este año movisteis juntos</p>
 
             <div class="giant-counter-block anim-scale-snap" style="--delay: 180ms;">
@@ -163,9 +226,9 @@
         </article>
 
         <!-- ================================================================
-             SLIDE 3 (LIGHT PAPER): The Balance / Who's Treating?
+             SLIDE 4 (LIGHT PAPER): The Balance / Who's Treating?
              ================================================================ -->
-        <article class="slide slide-rivalry slide-theme-light" data-slide="2" aria-hidden="true">
+        <article class="slide slide-rivalry slide-theme-light" data-slide="3" data-slide-id="rivalry" aria-hidden="true">
           <div class="slide-art" aria-hidden="true">
             <svg class="art-rivalry-lines" viewBox="0 0 390 760" preserveAspectRatio="none">
               <path
@@ -188,7 +251,7 @@
 
           <div class="slide-inner rivalry-layout">
             <div class="slide-head-block">
-              <span class="slide-kicker kicker-ink anim-fade-up" style="--delay: 40ms;">03 / EL GRAN DUELO</span>
+              <span class="slide-kicker kicker-ink anim-fade-up" style="--delay: 40ms;">04 / EL GRAN DUELO</span>
               <h2 class="slide-heading anim-fade-up" style="--delay: 110ms;">¿Quién pasa más la tarjeta?</h2>
             </div>
 
@@ -212,9 +275,9 @@
         </article>
 
         <!-- ================================================================
-             SLIDE 4 (DARK INK): The Biggest Splurge over Warped Stripes
+             SLIDE 5 (DARK INK): The Biggest Splurge over Warped Stripes
              ================================================================ -->
-        <article class="slide slide-epic slide-theme-dark" data-slide="3" aria-hidden="true">
+        <article class="slide slide-epic slide-theme-dark" data-slide="4" data-slide-id="epic" aria-hidden="true">
           <div class="slide-art" aria-hidden="true">
             <!-- Warped vertical black & paper stripes behind the highlight card -->
             <svg class="art-warped-stripes" viewBox="0 0 390 420" preserveAspectRatio="none">
@@ -233,7 +296,7 @@
 
           <div class="slide-inner epic-layout">
             <div class="slide-head-block">
-              <span class="slide-kicker kicker-vermilion anim-fade-up" style="--delay: 40ms;">04 / EL GRAN CAPRICHO</span>
+              <span class="slide-kicker kicker-vermilion anim-fade-up" style="--delay: 40ms;">05 / EL GRAN CAPRICHO</span>
               <h2 class="slide-heading anim-fade-up" style="--delay: 110ms;">El ticket que hizo temblar la cuenta</h2>
             </div>
 
@@ -257,9 +320,9 @@
         </article>
 
         <!-- ================================================================
-             SLIDE 5 (LIGHT PAPER): The Most Ridiculous Expense + Polka Dots
+             SLIDE 6 (LIGHT PAPER): The Most Ridiculous Expense + Polka Dots
              ================================================================ -->
-        <article class="slide slide-micro slide-theme-light" data-slide="4" aria-hidden="true">
+        <article class="slide slide-micro slide-theme-light" data-slide="5" data-slide-id="micro" aria-hidden="true">
           <div class="slide-art" aria-hidden="true">
             <!-- Oversized matte black polka dots cascading across corners -->
             <svg class="art-polka-light" viewBox="0 0 390 760" preserveAspectRatio="xMidYMid slice">
@@ -280,7 +343,7 @@
           </div>
 
           <div class="slide-inner micro-layout">
-            <span class="slide-kicker kicker-ink anim-fade-up" style="--delay: 40ms;">05 / EL MICRO-GASTO</span>
+            <span class="slide-kicker kicker-ink anim-fade-up" style="--delay: 40ms;">06 / EL MICRO-GASTO</span>
             <h2 class="slide-heading anim-fade-up" style="--delay: 100ms;">Ni un céntimo sin apuntar</h2>
 
             <div class="micro-stage anim-scale-snap" style="--delay: 200ms;">
@@ -309,9 +372,9 @@
         </article>
 
         <!-- ================================================================
-             SLIDE 6 (DARK INK): Your Temple / Top 5 Zine Cutout Labels
+             SLIDE 7 (DARK INK): Your Temple / Top 5 Zine Cutout Labels
              ================================================================ -->
-        <article class="slide slide-classics slide-theme-dark" data-slide="5" aria-hidden="true">
+        <article class="slide slide-classics slide-theme-dark" data-slide="6" data-slide-id="classics" aria-hidden="true">
           <div class="slide-art" aria-hidden="true">
             <!-- Oversized cascading dots in muted warm charcoal/cream -->
             <svg class="art-polka-dark" viewBox="0 0 390 760" preserveAspectRatio="xMidYMid slice">
@@ -329,7 +392,7 @@
 
           <div class="slide-inner classics-layout">
             <div class="slide-head-block">
-              <span class="slide-kicker kicker-olive anim-fade-up" style="--delay: 40ms;">06 / EN QUÉ SE NOS VA</span>
+              <span class="slide-kicker kicker-olive anim-fade-up" style="--delay: 40ms;">07 / EN QUÉ SE NOS VA</span>
               <h2 class="slide-heading anim-fade-up" style="--delay: 110ms;">Vuestro ADN de gastos</h2>
             </div>
 
@@ -339,9 +402,9 @@
         </article>
 
         <!-- ================================================================
-             SLIDE 7 (LIGHT PAPER): Peak Month, Monthly Chart, Habits & Streak
+             SLIDE 8 (LIGHT PAPER): Peak Month, Monthly Chart, Habits & Streak
              ================================================================ -->
-        <article class="slide slide-rhythm slide-theme-light" data-slide="6" aria-hidden="true">
+        <article class="slide slide-rhythm slide-theme-light" data-slide="7" data-slide-id="rhythm" aria-hidden="true">
           <div class="slide-art" aria-hidden="true">
             <!-- Corner concentric striped rings + 1px continuous loop -->
             <svg class="art-rhythm-corner" viewBox="0 0 220 220">
@@ -366,7 +429,7 @@
 
           <div class="slide-inner rhythm-layout">
             <div class="slide-head-block">
-              <span id="s7-kicker" class="slide-kicker kicker-vermilion anim-fade-up" style="--delay: 40ms;">07 / RITMO DEL AÑO</span>
+              <span id="s7-kicker" class="slide-kicker kicker-vermilion anim-fade-up" style="--delay: 40ms;">08 / RITMO DEL AÑO</span>
               <h2 class="slide-heading anim-fade-up" style="--delay: 110ms;" id="s7-heading">Mes a mes</h2>
             </div>
 
@@ -388,9 +451,101 @@
         </article>
 
         <!-- ================================================================
-             SLIDE 8 (DARK INK): Thermal Receipt & Retro Archetype Seal
+             SLIDE 9 (DARK INK): Daily Consistency — 12 Cascading Mini-Calendars
              ================================================================ -->
-        <article class="slide slide-summary slide-theme-dark" data-slide="7" aria-hidden="true">
+        <article class="slide slide-calendar slide-theme-dark" data-slide="8" data-slide-id="calendar" aria-hidden="true">
+          <div class="slide-art" aria-hidden="true">
+            <!-- Bottom-right concentric editorial corner arcs -->
+            <svg class="art-cal-corner" viewBox="0 0 220 220">
+              <g fill="none" transform="translate(220,220)">
+                <circle r="172" stroke="#EFECE4" stroke-width="6" opacity="0.08" />
+                <circle r="146" stroke="#8585E8" stroke-width="7" opacity="0.45" />
+                <circle r="120" stroke="#EFECE4" stroke-width="6" opacity="0.10" />
+                <circle r="94" stroke="#EFECE4" stroke-width="5" opacity="0.07" />
+              </g>
+            </svg>
+            <svg class="art-cal-marks" viewBox="0 0 390 760" preserveAspectRatio="none">
+              <g stroke="#EFECE4" stroke-width="1" opacity="0.28">
+                <line x1="20" y1="718" x2="34" y2="718" />
+                <line x1="27" y1="711" x2="27" y2="725" />
+                <line x1="354" y1="64" x2="368" y2="64" />
+                <line x1="361" y1="57" x2="361" y2="71" />
+              </g>
+            </svg>
+          </div>
+
+          <div class="slide-inner calendar-layout">
+            <div class="cal-header-row">
+              <div class="slide-head-block">
+                <span id="s-cal-kicker" class="slide-kicker kicker-periwinkle anim-fade-up" style="--delay: 40ms;">09 / CONSTANCIA DÍA A DÍA</span>
+                <h2 id="s-cal-heading" class="slide-heading cal-heading anim-fade-up" style="--delay: 100ms;">Vuestro mapa de actividad</h2>
+              </div>
+
+              <div class="cal-kpi-pair anim-fade-up" style="--delay: 150ms;">
+                <div class="cal-kpi-cell">
+                  <strong id="s-cal-active-days" class="cal-kpi-val tabular-nums">0</strong>
+                  <span class="cal-kpi-label">DÍAS ACTIVOS</span>
+                </div>
+                <div class="cal-kpi-cell is-streak-kpi">
+                  <strong id="s-cal-streak-days" class="cal-kpi-val tabular-nums">0</strong>
+                  <span class="cal-kpi-label">DÍAS RACHA</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="cal-editorial-frame anim-scale-snap" style="--delay: 200ms;" data-interactive="true">
+              <div id="s-cal-mount" class="cal-mount"></div>
+            </div>
+
+            <div class="cal-legend-row anim-fade-up" style="--delay: 340ms;">
+              <span class="cal-legend-label">MENOS</span>
+              <span class="cal-legend-swatch" data-level="0"></span>
+              <span class="cal-legend-swatch" data-level="1"></span>
+              <span class="cal-legend-swatch" data-level="2"></span>
+              <span class="cal-legend-swatch" data-level="3"></span>
+              <span class="cal-legend-swatch" data-level="4"></span>
+              <span class="cal-legend-label">MÁS</span>
+              <span class="cal-legend-streak">RACHA RÉCORD</span>
+            </div>
+
+            <div class="cal-readout-box anim-fade-up" style="--delay: 400ms;">
+              <p id="s-cal-readout" class="cal-readout" aria-live="polite"></p>
+            </div>
+          </div>
+        </article>
+
+        <!-- ================================================================
+             SLIDE 10 (LIGHT PAPER): Financial Personality — 4-Letter Specimen
+             ================================================================ -->
+        <article class="slide slide-personality slide-theme-light" data-slide="9" data-slide-id="personality" aria-hidden="true">
+          <div class="slide-art" aria-hidden="true">
+            <svg class="art-persona-lines" viewBox="0 0 390 760" preserveAspectRatio="none">
+              <path
+                class="ink-draw-path"
+                d="M -16 68 C 96 42, 210 104, 408 58 M -16 704 C 120 732, 248 672, 408 712"
+                fill="none"
+                stroke="#141413"
+                stroke-width="1.1"
+                opacity="0.24"
+              />
+              <g class="art-persona-marks" stroke="#141413" stroke-width="1" opacity="0.34">
+                <line x1="354" y1="62" x2="368" y2="62" />
+                <line x1="361" y1="55" x2="361" y2="69" />
+                <line x1="22" y1="718" x2="36" y2="718" />
+                <line x1="29" y1="711" x2="29" y2="725" />
+              </g>
+            </svg>
+          </div>
+
+          <div class="slide-inner personality-layout">
+            <div id="s-persona-mount" class="persona-mount"></div>
+          </div>
+        </article>
+
+        <!-- ================================================================
+             SLIDE 11 (DARK INK): Thermal Receipt & Retro Archetype Seal
+             ================================================================ -->
+        <article class="slide slide-summary slide-theme-dark" data-slide="10" data-slide-id="summary" aria-hidden="true">
           <div class="slide-art" aria-hidden="true">
             <!-- Thin concentric vinyl/radar rings radiating behind the receipt -->
             <svg class="art-radar-rings" viewBox="0 0 390 760" preserveAspectRatio="xMidYMid slice">
@@ -440,7 +595,7 @@
                       </svg>
                     </div>
                     <div class="archetype-copy">
-                      <span class="archetype-kicker">VUESTRO ARQUETIPO</span>
+                      <span class="archetype-kicker" id="s8-archetype-kicker">VUESTRO ARQUETIPO</span>
                       <strong class="archetype-title" id="s8-archetype-title"></strong>
                       <p class="archetype-subtitle" id="s8-archetype-subtitle"></p>
                     </div>

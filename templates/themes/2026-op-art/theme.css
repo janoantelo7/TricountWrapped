@@ -38,6 +38,21 @@
   --font-sans: "Helvetica Neue", "Liberation Sans", "DejaVu Sans", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Charter", "Bitstream Charter", Georgia, "Liberation Serif", "Times New Roman", serif;
   --font-mono: "Courier 10 Pitch", "SFMono-Regular", "Liberation Mono", Menlo, "Courier New", ui-monospace, monospace;
+
+  /* Reusable .tw-* pattern palette tokens (2026 Editorial Op-Art) */
+  --tw-cal-lvl-0: rgba(242, 237, 226, 0.09);
+  --tw-cal-lvl-1: rgba(133, 133, 232, 0.36);
+  --tw-cal-lvl-2: #8585e8;
+  --tw-cal-lvl-3: #a6c93b;
+  --tw-cal-lvl-4: #df3b19;
+  --tw-cal-streak-ring: #f4c95d;
+  --tw-cal-selected-ring: #faf4e4;
+  --tw-cal-focus: #faf4e4;
+  --tw-cursor-color: #df3b19;
+  --tw-persona-radius: 0px;
+  --tw-persona-bg: #f5f0e3;
+  --tw-persona-ink: #141413;
+  --tw-persona-border: #141413;
 }
 
 /* Subtle tactile paper/film grain overlay across all slides */
@@ -286,7 +301,148 @@
 }
 
 /* ==========================================================================
-   SLIDE 2 (DARK): The Grand Total + Concentric Corner Arcs
+   SLIDE 2 (DARK): The First Expense — Archival Typewriter Proof Slip
+   ========================================================================== */
+.art-first-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.first-layout {
+  justify-content: center;
+  gap: 14px;
+  padding: 8px 2px 12px;
+}
+
+.first-date-lead {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 15.5px;
+  line-height: 1.38;
+  color: var(--dark-ink-soft);
+  margin-top: 2px;
+}
+
+.first-proof-slip {
+  background: var(--receipt-paper);
+  color: var(--receipt-ink);
+  border: 1.5px solid var(--paper-ink);
+  box-shadow: 6px 6px 0 var(--vermilion);
+  padding: 14px 15px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.first-slip-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.first-slip-stamp {
+  display: inline-block;
+  padding: 3px 8px;
+  background: var(--stamp-red);
+  color: #faf7ee;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.first-slip-day-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--receipt-muted);
+  text-align: right;
+}
+
+.first-slip-rule {
+  width: 100%;
+  border-top: 1.5px dashed rgba(27, 26, 23, 0.34);
+}
+
+.first-slip-body {
+  min-height: 92px;
+  padding: 6px 0 4px;
+  font-family: var(--font-mono);
+  font-size: clamp(17.5px, 4.8vw, 21.5px);
+  font-weight: 700;
+  line-height: 1.38;
+  color: var(--receipt-ink);
+  word-break: break-word;
+}
+
+.first-prompt-mark {
+  margin-right: 7px;
+  color: var(--vermilion);
+  font-weight: 900;
+}
+
+.first-slip-ledger {
+  border-top: 1.5px solid var(--receipt-ink);
+  padding-top: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.first-slip-amount {
+  font-family: var(--font-display);
+  font-size: clamp(30px, 5.4vh, 40px);
+  line-height: 0.96;
+  font-weight: 900;
+  letter-spacing: -0.045em;
+  color: var(--vermilion);
+}
+
+.first-slip-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.first-slip-tag {
+  display: inline-block;
+  padding: 3px 8px;
+  background: var(--receipt-ink);
+  color: var(--receipt-paper);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.first-slip-tag.is-outline {
+  background: transparent;
+  color: var(--receipt-ink);
+  border: 1.25px solid var(--receipt-ink);
+}
+
+.footnote-mark.is-vermilion {
+  color: var(--vermilion);
+}
+
+.first-footnote {
+  margin-top: 2px;
+}
+
+/* ==========================================================================
+   SLIDE 3 (DARK): The Grand Total + Concentric Corner Arcs
    ========================================================================== */
 .art-arcs-tr {
   position: absolute;
@@ -1227,7 +1383,445 @@
 }
 
 /* ==========================================================================
-   SLIDE 8 (DARK): Thermal Shopping Receipt + Retro Stamp Badge
+   SLIDE 9 (DARK): Daily Consistency — 12 Cascading Mini-Calendars
+   ========================================================================== */
+.art-cal-corner {
+  position: absolute;
+  bottom: -18px;
+  right: -18px;
+  width: 175px;
+  height: 175px;
+}
+
+.art-cal-marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.calendar-layout {
+  justify-content: center;
+  gap: 10px;
+  padding: 4px 0 10px;
+}
+
+.cal-header-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cal-header-row .slide-head-block {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.cal-heading {
+  font-size: clamp(19px, 3.2vh, 24px);
+  line-height: 1.04;
+}
+
+.cal-kpi-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 1.5px solid var(--dark-rule);
+  background: var(--dark-surface);
+  flex-shrink: 0;
+}
+
+.cal-kpi-cell {
+  padding: 6px 8px 5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+  min-width: 60px;
+}
+
+.cal-kpi-cell + .cal-kpi-cell {
+  border-left: 1px solid var(--dark-rule);
+}
+
+.cal-kpi-cell.is-streak-kpi {
+  box-shadow: inset 0 2.5px 0 var(--tw-cal-streak-ring);
+}
+
+.cal-kpi-val {
+  font-family: var(--font-display);
+  font-size: 16.5px;
+  line-height: 1;
+  font-weight: 900;
+  color: var(--dark-ink);
+}
+
+.cal-kpi-cell.is-streak-kpi .cal-kpi-val {
+  color: var(--tw-cal-streak-ring);
+}
+
+.cal-kpi-label {
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--dark-ink-muted);
+  white-space: nowrap;
+}
+
+.cal-editorial-frame {
+  background: var(--dark-surface);
+  border: 1.5px solid rgba(242, 237, 226, 0.28);
+  box-shadow: 4px 4px 0 rgba(133, 133, 232, 0.42);
+  padding: 11px 10px 10px;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-calendar .tw-cal-caption {
+  color: var(--periwinkle);
+  opacity: 1;
+  border-bottom: 1px dashed var(--dark-rule);
+  padding-bottom: 6px;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-calendar .tw-cal-month-name {
+  color: var(--dark-ink-soft);
+  opacity: 0.88;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-calendar .tw-cal-day {
+  border-radius: 1px;
+}
+
+.cal-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--dark-ink-muted);
+}
+
+.cal-legend-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 1px;
+  background: var(--tw-cal-lvl-0);
+  flex-shrink: 0;
+}
+
+.cal-legend-swatch[data-level="1"] {
+  background: var(--tw-cal-lvl-1);
+}
+
+.cal-legend-swatch[data-level="2"] {
+  background: var(--tw-cal-lvl-2);
+}
+
+.cal-legend-swatch[data-level="3"] {
+  background: var(--tw-cal-lvl-3);
+}
+
+.cal-legend-swatch[data-level="4"] {
+  background: var(--tw-cal-lvl-4);
+}
+
+.cal-legend-streak {
+  margin-left: auto;
+  padding: 2px 6px;
+  border: 1.25px solid var(--tw-cal-streak-ring);
+  color: var(--tw-cal-streak-ring);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cal-readout-box {
+  border-top: 1px dashed var(--dark-rule);
+  padding-top: 8px;
+  min-height: 28px;
+}
+
+.cal-readout {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.38;
+  color: var(--dark-ink-soft);
+}
+
+.cal-empty-note {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 14px;
+  color: var(--dark-ink-soft);
+  padding: 14px 4px;
+  text-align: center;
+}
+
+/* ==========================================================================
+   SLIDE 10 (LIGHT): Financial Personality — 2026 Editorial Op-Art Specimen
+   ========================================================================== */
+.art-persona-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.personality-layout {
+  justify-content: center;
+  padding: 6px 2px 10px;
+}
+
+.persona-mount {
+  width: 100%;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-shell {
+  background: #f5f0e3;
+  color: var(--paper-ink);
+  border: 1.5px solid var(--paper-ink);
+  border-radius: 0;
+  box-shadow: 6px 6px 0 var(--paper-ink);
+  padding: 15px 14px 14px;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-aura-orb-1 {
+  opacity: 0.16;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-aura-orb-2 {
+  opacity: 0.14;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-aura-orb-3 {
+  opacity: 0.08;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-aura-scrim {
+  background:
+    radial-gradient(rgba(20, 20, 19, 0.055) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(245, 240, 227, 0.54), rgba(245, 240, 227, 0.7));
+  background-size: 7px 7px, 100% 100%;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-content {
+  gap: 9px;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-kicker {
+  color: var(--stamp-red);
+  opacity: 1;
+  font-size: 10px;
+  letter-spacing: 0.13em;
+  padding-bottom: 6px;
+  border-bottom: 1.5px solid var(--paper-ink);
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-code {
+  gap: 6px;
+  margin-top: 1px;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-letter-card {
+  border-radius: 0;
+  padding: 8px 3px 7px;
+  background: var(--receipt-paper);
+  color: var(--paper-ink);
+  border: 1.5px solid var(--paper-ink);
+  box-shadow: 2.5px 2.5px 0 var(--paper-ink);
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-letter-card:nth-child(1) {
+  background: var(--paper-ink);
+  color: var(--receipt-paper);
+  box-shadow: 2.5px 2.5px 0 var(--vermilion);
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-letter-card:nth-child(2) {
+  box-shadow: 2.5px 2.5px 0 var(--periwinkle-deep);
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-letter-card:nth-child(3) {
+  background: var(--paper-ink);
+  color: var(--receipt-paper);
+  box-shadow: 2.5px 2.5px 0 var(--olive);
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-letter-card:nth-child(4) {
+  box-shadow: 2.5px 2.5px 0 var(--vermilion);
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-letter-card b {
+  font-size: clamp(21px, 6.2vw, 27px);
+  letter-spacing: -0.03em;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-letter-card small {
+  margin-top: 3px;
+  font-size: 8px;
+  letter-spacing: 0.03em;
+  opacity: 0.92;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-title {
+  color: var(--paper-ink);
+  text-shadow: none;
+  font-size: clamp(20px, 5.4vw, 25px);
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  margin-top: 2px;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-tagline {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.32;
+  color: var(--paper-ink-soft);
+  opacity: 1;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-desc {
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: var(--paper-ink-soft);
+  opacity: 1;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--paper-rule);
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-traits {
+  gap: 8px;
+  margin-top: 2px;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-trait-poles {
+  font-size: 9px;
+  letter-spacing: 0.03em;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-trait-pole {
+  color: var(--paper-ink-muted);
+  opacity: 1;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-trait-pole.is-dominant {
+  color: var(--paper-ink);
+  opacity: 1;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-trait-pct {
+  color: var(--stamp-red);
+  opacity: 1;
+  font-size: 10px;
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-trait-track {
+  height: 8px;
+  border-radius: 0;
+  background: var(--paper-base);
+  border: 1px solid var(--paper-ink);
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-trait-track::after {
+  background: rgba(20, 20, 19, 0.36);
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-trait-fill {
+  border-radius: 0;
+  background: var(--vermilion);
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-trait-row:nth-child(1) .tw-trait-fill {
+  background: var(--vermilion);
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-trait-row:nth-child(2) .tw-trait-fill {
+  background: var(--periwinkle-deep);
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-trait-row:nth-child(3) .tw-trait-fill {
+  background: var(--olive);
+}
+
+#story-player[data-theme="2026-op-art"] .slide-personality .tw-trait-row:nth-child(4) .tw-trait-fill {
+  background: var(--paper-ink);
+}
+
+/* Compact viewport tuning for the 3 enriched slides (320px-380px) */
+@media (max-width: 380px) {
+  .first-proof-slip {
+    padding: 12px 12px 13px;
+    box-shadow: 5px 5px 0 var(--vermilion);
+  }
+
+  .first-slip-body {
+    min-height: 78px;
+    font-size: 17px;
+  }
+
+  .cal-header-row {
+    gap: 6px;
+  }
+
+  .cal-heading {
+    font-size: 18px;
+  }
+
+  .cal-kpi-cell {
+    padding: 5px 6px 4px;
+    min-width: 52px;
+  }
+
+  .cal-kpi-val {
+    font-size: 15px;
+  }
+
+  .cal-editorial-frame {
+    padding: 9px 8px 8px;
+  }
+
+  #story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-shell {
+    padding: 12px 11px 11px;
+    box-shadow: 4px 4px 0 var(--paper-ink);
+  }
+
+  #story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-content {
+    gap: 7px;
+  }
+
+  #story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-code {
+    gap: 5px;
+  }
+
+  #story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-letter-card {
+    padding: 6px 2px 5px;
+  }
+
+  #story-player[data-theme="2026-op-art"] .slide-personality .tw-persona-letter-card small {
+    font-size: 7px;
+  }
+
+  #story-player[data-theme="2026-op-art"] .slide-personality .tw-trait-poles {
+    font-size: 8.25px;
+  }
+}
+
+/* ==========================================================================
+   SLIDE 11 (DARK): Thermal Shopping Receipt + Retro Stamp Badge
    ========================================================================== */
 .art-radar-rings {
   position: absolute;
@@ -1602,7 +2196,7 @@
 }
 
 /* ==========================================================================
-   GSAP Choreography Ownership (All 8 Slides)
+   GSAP Choreography Ownership (All 11 Slides)
    When GSAP is loaded, disable legacy CSS keyframes/transitions on GSAP-owned
    elements so timelines, SplitText masks, DrawSVG, and pause/resume stay 100%
    synchronized without competing CSS animations. Legacy CSS animations remain

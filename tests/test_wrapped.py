@@ -2143,24 +2143,24 @@ class TestMockAndRendererAndCli(unittest.TestCase):
         self.assertEqual(embedded_json["monthly"]["peak_month"]["label"], "Enero 2025")
 
     def test_2026_op_art_theme_smoke(self) -> None:
-        """Focused smoke test for the bundled 2026-op-art theme (8 slides, data-theme, GSAP)."""
+        """Focused smoke test for the bundled 2026-op-art theme (11 slides, data-theme, GSAP, patterns)."""
         report = build_wrapped_report(generate_mock_tricount(year=2026, seed=42), year=2026)
         with tempfile.TemporaryDirectory() as tmp_dir:
             out_path = Path(tmp_dir) / "op_art.html"
             render_wrapped_html(report, out_path, theme="2026-op-art")
             html_text = out_path.read_text(encoding="utf-8")
 
-        self._assert_theme_agnostic_shell(html_text)
-        self._extract_embedded_report(html_text)
+        self._assert_visual_patterns_contract(html_text)
+        self._assert_web_share_and_desktop_polish_contract(html_text)
         self.assertIn('data-theme="2026-op-art"', html_text)
-        self.assertEqual(len(re.findall(r'data-slide=["\']\d+["\']', html_text)), 8)
+        self.assertEqual(len(re.findall(r'data-slide=["\']\d+["\']', html_text)), 11)
         self.assertEqual(len(re.findall(r"<script>", html_text)), 3)
         self.assertIn("GreenSock", html_text)
         self.assertIn("SplitText", html_text)
         self.assertIn("DrawSVGPlugin", html_text)
         self.assertIn("CustomEase", html_text)
         self.assertIn("toDataURL", html_text)
-        self.assertIn(f'<span id="s8-version">v{__version__}</span>', html_text)
+        self.assertIn(f"v{__version__}", html_text)
 
     def test_theme_discovery_cli_flags_and_invalid_theme(self) -> None:
         """Verify list_available_themes(), CLI --list-themes, --theme, and invalid theme handling."""
@@ -2168,6 +2168,7 @@ class TestMockAndRendererAndCli(unittest.TestCase):
         self.assertGreaterEqual(len(themes), 1)
         by_id = {manifest.id: manifest for manifest in themes}
         self.assertIn(DEFAULT_THEME, by_id)
+        self.assertNotIn("2027-chromatic", by_id)
         default_manifest = by_id[DEFAULT_THEME]
         self.assertIsInstance(default_manifest, ThemeManifest)
         self.assertEqual(default_manifest.year, 2026)
@@ -2176,6 +2177,9 @@ class TestMockAndRendererAndCli(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             load_theme_manifest("nonexistent-theme")
         self.assertIn("2026-op-art", str(ctx.exception))
+
+        with self.assertRaises(ValueError):
+            load_theme_manifest("2027-chromatic")
 
         list_proc = subprocess.run(
             [sys.executable, "build_wrapped.py", "--list-themes"],
@@ -2187,6 +2191,7 @@ class TestMockAndRendererAndCli(unittest.TestCase):
         self.assertEqual(list_proc.returncode, 0, msg=list_proc.stderr)
         self.assertIn("2026-op-art", list_proc.stdout)
         self.assertIn("2026", list_proc.stdout)
+        self.assertNotIn("2027-chromatic", list_proc.stdout)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_path = Path(tmp_dir)
@@ -2634,26 +2639,27 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             self.assertEqual(len(re.findall(r"<script>", custom_html)), 2)
             self.assertNotIn("GreenSock", custom_html)
 
-    def test_2027_chromatic_theme_smoke_and_variants(self) -> None:
-        """Smoke & offline tests for the bundled 2027-chromatic theme (9 slides, GSAP, solo, multi-year)."""
+    def test_2026_op_art_theme_variants_and_xss_safety(self) -> None:
+        """Smoke, offline, variant (default 2-person, solo, 3-person multi-year), and XSS tests for 2026-op-art."""
         themes = {manifest.id: manifest for manifest in list_available_themes()}
-        self.assertIn("2027-chromatic", themes)
+        self.assertIn("2026-op-art", themes)
+        self.assertNotIn("2027-chromatic", themes)
         self.assertEqual(DEFAULT_THEME, "2026-op-art")
-        self.assertEqual(themes["2027-chromatic"].year, 2027)
-        self.assertIn("gsap.min.js", themes["2027-chromatic"].vendor_js)
+        self.assertEqual(themes["2026-op-art"].year, 2026)
+        self.assertIn("gsap.min.js", themes["2026-op-art"].vendor_js)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_path = Path(tmp_dir)
 
             # 1. Default 2-participant mock build
-            out_default = tmp_path / "chromatic_default.html"
+            out_default = tmp_path / "op_art_default.html"
             proc_default = subprocess.run(
                 [
                     sys.executable,
                     "build_wrapped.py",
                     "--mock",
                     "--theme",
-                    "2027-chromatic",
+                    "2026-op-art",
                     "--output",
                     str(out_default),
                 ],
@@ -2666,19 +2672,22 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             html_default = out_default.read_text(encoding="utf-8")
             self._assert_visual_patterns_contract(html_default)
             self._assert_web_share_and_desktop_polish_contract(html_default)
-            self.assertIn('data-theme="2027-chromatic"', html_default)
-            self.assertEqual(len(re.findall(r'data-slide=["\']\d+["\']', html_default)), 9)
+            self.assertIn('data-theme="2026-op-art"', html_default)
+            self.assertGreaterEqual(len(re.findall(r'data-slide=["\']\d+["\']', html_default)), 11)
             self.assertEqual(len(re.findall(r"<script>", html_default)), 3)
             self.assertIn("GreenSock", html_default)
             self.assertIn("toDataURL", html_default)
-            self.assertIn(f'<span id="chr-poster-version">v{__version__}</span>', html_default)
+            self.assertIn(f"v{__version__}", html_default)
+            embedded_default = self._extract_embedded_report(html_default)
+            self.assertFalse(embedded_default["personality"]["is_solo"])
+            self.assertFalse(embedded_default["meta"]["is_all_time"])
 
             # 2. Solo (--mock-participants 1) & 3-participant all-time (--year all) variants
-            for label, extra_args, expected_solo in (
-                ("solo", ["--mock-participants", "1"], True),
-                ("trio_all", ["--mock-participants", "3", "--year", "all"], False),
+            for label, extra_args, expected_solo, expected_all_time in (
+                ("solo", ["--mock-participants", "1"], True, False),
+                ("trio_all", ["--mock-participants", "3", "--year", "all"], False, True),
             ):
-                out_var = tmp_path / f"chromatic_{label}.html"
+                out_var = tmp_path / f"op_art_{label}.html"
                 proc_var = subprocess.run(
                     [
                         sys.executable,
@@ -2686,7 +2695,7 @@ class TestMockAndRendererAndCli(unittest.TestCase):
                         "--mock",
                         *extra_args,
                         "--theme",
-                        "2027-chromatic",
+                        "2026-op-art",
                         "--output",
                         str(out_var),
                     ],
@@ -2698,13 +2707,16 @@ class TestMockAndRendererAndCli(unittest.TestCase):
                 self.assertEqual(proc_var.returncode, 0, msg=proc_var.stderr)
                 html_var = out_var.read_text(encoding="utf-8")
                 self._assert_visual_patterns_contract(html_var)
+                self._assert_web_share_and_desktop_polish_contract(html_var)
+                self.assertIn('data-theme="2026-op-art"', html_var)
                 embedded_var = self._extract_embedded_report(html_var)
                 self.assertEqual(embedded_var["personality"]["is_solo"], expected_solo)
+                self.assertEqual(embedded_var["meta"]["is_all_time"], expected_all_time)
 
-            # 3. XSS script-break safety on first_expense description in 2027-chromatic
+            # 3. XSS script-break safety on first_expense description in 2026-op-art
             xss_data = TricountData(
-                id="t-xss-chr",
-                title="Chromatic</script>",
+                id="t-xss-op-art",
+                title="OpArt</script>",
                 currency="EUR",
                 emoji="✨",
                 participants=(Participant(id="p1", name="Alex"),),
@@ -2718,8 +2730,8 @@ class TestMockAndRendererAndCli(unittest.TestCase):
                 ),
             )
             xss_report = build_wrapped_report(xss_data, year=2026)
-            out_xss = tmp_path / "chromatic_xss.html"
-            render_wrapped_html(xss_report, out_xss, theme="2027-chromatic")
+            out_xss = tmp_path / "op_art_xss.html"
+            render_wrapped_html(xss_report, out_xss, theme="2026-op-art")
             html_xss = out_xss.read_text(encoding="utf-8")
             self._assert_visual_patterns_contract(html_xss)
             embedded_xss = self._extract_embedded_report(html_xss)
