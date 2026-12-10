@@ -3107,12 +3107,21 @@
     canvasCtx.closePath();
   }
 
-  function exportPosterPng(ctx) {
-    var meta = ctx.meta;
-    var summary = ctx.summary;
-    var balances = ctx.balances;
-    var helpers = ctx.helpers;
-    var btnDownloadLabel = ctx.elements.btnDownloadLabel;
+  var downloadLabelTimer = null;
+  var shareLabelTimer = null;
+  var shareDefaultLabel = null;
+
+  function playSparkleCue(ctx) {
+    if (ctx && ctx.audio && typeof ctx.audio.playCue === "function") {
+      ctx.audio.playCue("sparkle");
+    }
+  }
+
+  function renderPosterCanvas(ctx) {
+    var meta = ctx.meta || {};
+    var summary = ctx.summary || {};
+    var balances = ctx.balances || {};
+    var helpers = ctx.helpers || {};
 
     var width = 1080;
     var height = 1920;
@@ -3121,7 +3130,7 @@
     canvas.height = height;
     var canvasCtx = canvas.getContext("2d");
     if (!canvasCtx) {
-      return;
+      return null;
     }
 
     var copy = getParticipantCopy(meta);
@@ -3380,10 +3389,25 @@
 
     var periodSlug = meta.year ? String(meta.year) : helpers.slugifyPeriod(meta.period_label || "all");
     var fileName = "tricount_wrapped_" + periodSlug + ".png";
+    var shareTitle =
+      (meta.title || "Tricount Wrapped") + (meta.period_label ? " · " + meta.period_label : "");
+    var shareText =
+      "Nuestro resumen de Tricount Wrapped" +
+      (meta.period_label ? " (" + meta.period_label + ")" : "") +
+      ".";
 
+    return {
+      canvas: canvas,
+      fileName: fileName,
+      title: shareTitle,
+      text: shareText
+    };
+  }
+
+  function fallbackDownloadPoster(poster, onDone) {
     function triggerLink(url, revokeAfter) {
       var link = document.createElement("a");
-      link.download = fileName;
+      link.download = poster.fileName;
       link.href = url;
       document.body.appendChild(link);
       link.click();
@@ -3393,29 +3417,137 @@
           URL.revokeObjectURL(url);
         }, 1500);
       }
-      if (ctx && ctx.audio) {
-        ctx.audio.playCue("sparkle");
+      if (typeof onDone === "function") {
+        onDone();
       }
     }
 
-    if (canvas.toBlob) {
-      canvas.toBlob(function (blob) {
+    if (poster.canvas.toBlob) {
+      poster.canvas.toBlob(function (blob) {
         if (!blob) {
+          triggerLink(poster.canvas.toDataURL("image/png"), false);
           return;
         }
         var url = URL.createObjectURL(blob);
         triggerLink(url, true);
       }, "image/png");
     } else {
-      triggerLink(canvas.toDataURL("image/png"), false);
+      triggerLink(poster.canvas.toDataURL("image/png"), false);
+    }
+  }
+
+  function exportPosterPng(ctx) {
+    var poster = renderPosterCanvas(ctx);
+    if (!poster) {
+      return;
     }
 
-    if (btnDownloadLabel) {
-      btnDownloadLabel.textContent = "¡Ticket guardado!";
-      setTimeout(function () {
-        btnDownloadLabel.textContent = "Guardar ticket PNG";
+    var helpers = ctx.helpers || {};
+    var btnDownloadLabel =
+      (ctx.elements && ctx.elements.btnDownloadLabel) ||
+      document.getElementById("btn-download-label");
+
+    function handleDownloaded() {
+      playSparkleCue(ctx);
+      if (btnDownloadLabel) {
+        if (downloadLabelTimer !== null) {
+          clearTimeout(downloadLabelTimer);
+        }
+        btnDownloadLabel.textContent = "¡Ticket guardado!";
+        downloadLabelTimer = setTimeout(function () {
+          btnDownloadLabel.textContent = "Guardar ticket PNG";
+          downloadLabelTimer = null;
+        }, 2200);
+      }
+    }
+
+    if (typeof helpers.shareOrDownloadPng === "function") {
+      helpers.shareOrDownloadPng({
+        canvas: poster.canvas,
+        fileName: poster.fileName,
+        title: poster.title,
+        text: poster.text,
+        mode: "download",
+        onDownloaded: handleDownloaded
+      });
+      return;
+    }
+
+    fallbackDownloadPoster(poster, handleDownloaded);
+  }
+
+  function sharePosterPng(ctx) {
+    var poster = renderPosterCanvas(ctx);
+    if (!poster) {
+      return;
+    }
+
+    var helpers = ctx.helpers || {};
+    var btnShareLabel =
+      (ctx.elements && ctx.elements.btnShareLabel) || document.getElementById("btn-share-label");
+
+    if (shareLabelTimer === null) {
+      shareDefaultLabel =
+        btnShareLabel && btnShareLabel.textContent ? btnShareLabel.textContent : "Compartir";
+    }
+    var defaultLabel = shareDefaultLabel || "Compartir";
+
+    function restoreShareLabel() {
+      if (shareLabelTimer !== null) {
+        clearTimeout(shareLabelTimer);
+        shareLabelTimer = null;
+      }
+      if (btnShareLabel) {
+        btnShareLabel.textContent = defaultLabel;
+      }
+      shareDefaultLabel = null;
+    }
+
+    function flashShareLabel(message) {
+      if (!btnShareLabel) {
+        return;
+      }
+      if (shareLabelTimer !== null) {
+        clearTimeout(shareLabelTimer);
+      }
+      btnShareLabel.textContent = message;
+      shareLabelTimer = setTimeout(function () {
+        btnShareLabel.textContent = defaultLabel;
+        shareLabelTimer = null;
+        shareDefaultLabel = null;
       }, 2200);
     }
+
+    if (typeof helpers.shareOrDownloadPng === "function") {
+      helpers.shareOrDownloadPng({
+        canvas: poster.canvas,
+        fileName: poster.fileName,
+        title: poster.title,
+        text: poster.text,
+        mode: "share",
+        onShared: function () {
+          playSparkleCue(ctx);
+          flashShareLabel("¡Compartido!");
+        },
+        onCopied: function () {
+          playSparkleCue(ctx);
+          flashShareLabel("¡Copiado!");
+        },
+        onDownloaded: function () {
+          playSparkleCue(ctx);
+          flashShareLabel("¡Guardado!");
+        },
+        onCanceled: function () {
+          restoreShareLabel();
+        }
+      });
+      return;
+    }
+
+    fallbackDownloadPoster(poster, function () {
+      playSparkleCue(ctx);
+      flashShareLabel("¡Guardado!");
+    });
   }
 
   /* ------------------------------------------------------------------------
@@ -3433,6 +3565,7 @@
         light: true,
         durationMs: SLIDE_DURATION_MS,
         audioEnergy: 1,
+        backdrop: ["#df3b19", "#d8cbb0"],
         onEnter: animateSlide1CoverGsap
       },
       {
@@ -3442,6 +3575,7 @@
         light: false,
         durationMs: SLIDE_DURATION_MS,
         audioEnergy: 2,
+        backdrop: ["#8585e8", "#2d2a4a"],
         onEnter: animateSlide2Totals
       },
       {
@@ -3451,6 +3585,7 @@
         light: true,
         durationMs: SUSPENSE_SLIDE_DURATION_MS,
         audioEnergy: 2,
+        backdrop: ["#6e8f1a", "#6b6bd6"],
         onEnter: startSlide3Suspense
       },
       {
@@ -3460,6 +3595,7 @@
         light: false,
         durationMs: SUSPENSE_SLIDE_DURATION_MS,
         audioEnergy: 2,
+        backdrop: ["#df3b19", "#3d201a"],
         onEnter: startSlide4Suspense
       },
       {
@@ -3469,6 +3605,7 @@
         light: true,
         durationMs: SLIDE_DURATION_MS,
         audioEnergy: 2,
+        backdrop: ["#df3b19", "#dfd7c5"],
         onEnter: animateSlide5MicroGsap
       },
       {
@@ -3478,6 +3615,7 @@
         light: false,
         durationMs: SLIDE_DURATION_MS,
         audioEnergy: 3,
+        backdrop: ["#a6c93b", "#2a3319"],
         onEnter: function (ctx) {
           renderSlide6Categories(ctx, 200);
           animateSlide6ClassicsGsap(ctx);
@@ -3490,6 +3628,7 @@
         light: true,
         durationMs: SLIDE_DURATION_MS,
         audioEnergy: 3,
+        backdrop: ["#df3b19", "#c9bea7"],
         onEnter: function (ctx) {
           ctx.player.trackRaf(requestAnimationFrame(centerSlide7PeakBar));
           animateSlide7RhythmGsap(ctx);
@@ -3502,6 +3641,7 @@
         light: false,
         durationMs: SLIDE_DURATION_MS,
         audioEnergy: 1,
+        backdrop: ["#c83517", "#3a3126"],
         onEnter: animateSlide8SummaryGsap
       }
     ],
@@ -3526,6 +3666,7 @@
       renderSlide7Rhythm(ctx);
       renderSlide8Summary(ctx);
     },
-    onExportPng: exportPosterPng
+    onExportPng: exportPosterPng,
+    onSharePng: sharePosterPng
   });
 })();

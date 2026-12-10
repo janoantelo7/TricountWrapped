@@ -61,16 +61,22 @@
   var iconPause = document.getElementById("icon-pause");
   var iconPlay = document.getElementById("icon-play");
   var pauseBadge = document.getElementById("pause-badge");
+  var stageBackdropEl = document.getElementById("stage-backdrop");
+  var desktopHintEl = document.getElementById("desktop-shortcuts-hint");
   var btnStagePrev = document.getElementById("btn-stage-prev");
   var btnStageNext = document.getElementById("btn-stage-next");
   var storyFooterEl = document.getElementById("story-footer");
   var footerDownloadWrap = document.getElementById("footer-download-wrap");
   var btnDownload = document.getElementById("btn-download-png");
   var btnDownloadLabel = document.getElementById("btn-download-label");
+  var btnShare = document.getElementById("btn-share-png");
+  var btnShareLabel = document.getElementById("btn-share-label");
   var btnReplay = document.getElementById("btn-replay");
 
   var elements = {
     player: playerEl,
+    stageBackdrop: stageBackdropEl,
+    desktopHint: desktopHintEl,
     progressBars: progressBarsEl,
     slidesStage: slidesStageEl,
     btnPrev: btnPrev,
@@ -93,6 +99,8 @@
     footerDownloadWrap: footerDownloadWrap,
     btnDownload: btnDownload,
     btnDownloadLabel: btnDownloadLabel,
+    btnShare: btnShare,
+    btnShareLabel: btnShareLabel,
     btnReplay: btnReplay
   };
 
@@ -234,6 +242,271 @@
     return el;
   }
 
+  function canShareFiles() {
+    try {
+      if (
+        typeof navigator === "undefined" ||
+        !navigator ||
+        typeof navigator.share !== "function" ||
+        typeof navigator.canShare !== "function" ||
+        typeof File !== "function"
+      ) {
+        return false;
+      }
+      var probe = new File([""], "wrapped.png", { type: "image/png" });
+      return navigator.canShare({ files: [probe] }) === true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function canCopyPngToClipboard() {
+    try {
+      return Boolean(
+        typeof window !== "undefined" &&
+          typeof window.ClipboardItem === "function" &&
+          typeof navigator !== "undefined" &&
+          navigator.clipboard &&
+          typeof navigator.clipboard.write === "function" &&
+          (typeof window.isSecureContext === "undefined" || window.isSecureContext)
+      );
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    if (!dataUrl || typeof Blob !== "function") {
+      return null;
+    }
+    try {
+      var parts = String(dataUrl).split(",");
+      if (parts.length < 2) {
+        return null;
+      }
+      var mimeMatch = parts[0].match(/:([^;]+);/);
+      var mime = mimeMatch ? mimeMatch[1] : "image/png";
+      var binary = window.atob(parts[1]);
+      var len = binary.length;
+      var bytes = new Uint8Array(len);
+      for (var i = 0; i < len; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return new Blob([bytes], { type: mime });
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function resolveCanvasDataUrl(canvas) {
+    if (!canvas || typeof canvas.toDataURL !== "function") {
+      return null;
+    }
+    try {
+      return canvas.toDataURL("image/png");
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function triggerPngDownload(blob, dataUrl, fileName) {
+    var safeName = fileName || "tricount_wrapped.png";
+    var objectUrl = null;
+    var href = null;
+
+    if (blob && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+      try {
+        objectUrl = URL.createObjectURL(blob);
+        href = objectUrl;
+      } catch (err) {
+        objectUrl = null;
+      }
+    }
+
+    if (!href && dataUrl) {
+      href = dataUrl;
+    }
+
+    if (!href) {
+      return false;
+    }
+
+    var link = document.createElement("a");
+    link.download = safeName;
+    link.href = href;
+    if (document.body) {
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } else {
+      link.click();
+    }
+
+    if (objectUrl && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+      setTimeout(function () {
+        try {
+          URL.revokeObjectURL(objectUrl);
+        } catch (err2) {
+          // Ignore object URL revocation errors.
+        }
+      }, 1500);
+    }
+
+    return true;
+  }
+
+  function shareOrDownloadPng(opts) {
+    var cfg = opts || {};
+    var fileName = cfg.fileName || "tricount_wrapped.png";
+    var title = typeof cfg.title === "string" ? cfg.title : "";
+    var text = typeof cfg.text === "string" ? cfg.text : "";
+    var mode = cfg.mode || "download";
+
+    function notifyError(err) {
+      if (typeof cfg.onError === "function") {
+        cfg.onError(err);
+      }
+    }
+
+    function doDownload(blob, dataUrl) {
+      try {
+        var ok = triggerPngDownload(blob, dataUrl, fileName);
+        if (!ok && !dataUrl && cfg.canvas) {
+          ok = triggerPngDownload(null, resolveCanvasDataUrl(cfg.canvas), fileName);
+        }
+        if (ok) {
+          if (typeof cfg.onDownloaded === "function") {
+            cfg.onDownloaded();
+          }
+        } else {
+          notifyError(new Error("PNG download failed"));
+        }
+      } catch (err) {
+        notifyError(err);
+      }
+    }
+
+    function tryClipboardCopy(blob, dataUrl) {
+      if (!blob || !canCopyPngToClipboard()) {
+        doDownload(blob, dataUrl);
+        return;
+      }
+      try {
+        var itemData = {};
+        itemData["image/png"] = blob;
+        var clipItem = new window.ClipboardItem(itemData);
+        var writePromise = navigator.clipboard.write([clipItem]);
+        if (writePromise && typeof writePromise.then === "function") {
+          writePromise.then(
+            function () {
+              if (typeof cfg.onCopied === "function") {
+                cfg.onCopied();
+              }
+            },
+            function () {
+              doDownload(blob, dataUrl);
+            }
+          );
+        } else if (typeof cfg.onCopied === "function") {
+          cfg.onCopied();
+        }
+      } catch (err) {
+        doDownload(blob, dataUrl);
+      }
+    }
+
+    function handleResolved(blob, dataUrl) {
+      if (!blob && !dataUrl) {
+        notifyError(new Error("PNG export unavailable"));
+        return;
+      }
+
+      if (mode !== "share") {
+        doDownload(blob, dataUrl);
+        return;
+      }
+
+      if (blob && canShareFiles()) {
+        try {
+          var file = new File([blob], fileName, { type: "image/png" });
+          var sharePromise = navigator.share({
+            files: [file],
+            title: title,
+            text: text
+          });
+          if (sharePromise && typeof sharePromise.then === "function") {
+            sharePromise.then(
+              function () {
+                if (typeof cfg.onShared === "function") {
+                  cfg.onShared();
+                }
+              },
+              function (err) {
+                if (err && err.name === "AbortError") {
+                  if (typeof cfg.onCanceled === "function") {
+                    cfg.onCanceled();
+                  }
+                  return;
+                }
+                tryClipboardCopy(blob, dataUrl);
+              }
+            );
+          } else if (typeof cfg.onShared === "function") {
+            cfg.onShared();
+          }
+          return;
+        } catch (shareErr) {
+          if (shareErr && shareErr.name === "AbortError") {
+            if (typeof cfg.onCanceled === "function") {
+              cfg.onCanceled();
+            }
+            return;
+          }
+          tryClipboardCopy(blob, dataUrl);
+          return;
+        }
+      }
+
+      if (blob && canCopyPngToClipboard()) {
+        tryClipboardCopy(blob, dataUrl);
+        return;
+      }
+
+      doDownload(blob, dataUrl);
+    }
+
+    if (cfg.blob) {
+      handleResolved(cfg.blob, null);
+      return;
+    }
+
+    if (cfg.canvas && typeof cfg.canvas.toBlob === "function") {
+      try {
+        cfg.canvas.toBlob(function (blob) {
+          if (blob) {
+            handleResolved(blob, null);
+            return;
+          }
+          var fallbackUrl = resolveCanvasDataUrl(cfg.canvas);
+          handleResolved(dataUrlToBlob(fallbackUrl), fallbackUrl);
+        }, "image/png");
+        return;
+      } catch (toBlobErr) {
+        var catchUrl = resolveCanvasDataUrl(cfg.canvas);
+        handleResolved(dataUrlToBlob(catchUrl), catchUrl);
+        return;
+      }
+    }
+
+    if (cfg.canvas) {
+      var dataUrl = resolveCanvasDataUrl(cfg.canvas);
+      handleResolved(dataUrlToBlob(dataUrl), dataUrl);
+      return;
+    }
+
+    handleResolved(null, null);
+  }
+
   var helpers = {
     formatSpanishNumber: formatSpanishNumber,
     formatCurrency: formatCurrency,
@@ -242,7 +515,11 @@
     isReducedMotion: isReducedMotion,
     joinParticipants: joinParticipants,
     slugifyPeriod: slugifyPeriod,
-    createSvgElement: createSvgElement
+    createSvgElement: createSvgElement,
+    canShareFiles: canShareFiles,
+    canCopyPngToClipboard: canCopyPngToClipboard,
+    triggerPngDownload: triggerPngDownload,
+    shareOrDownloadPng: shareOrDownloadPng
   };
 
   /* ------------------------------------------------------------------------
@@ -1801,6 +2078,64 @@
     });
   }
 
+  var DEFAULT_LIGHT_BACKDROP = ["#df3b19", "#c8bea8"];
+  var DEFAULT_DARK_BACKDROP = ["#8585e8", "#2a2833"];
+
+  function syncBackdrop(slideDef) {
+    if (!stageBackdropEl) {
+      return;
+    }
+    var isLight = Boolean(slideDef && slideDef.light);
+    var defaults = isLight ? DEFAULT_LIGHT_BACKDROP : DEFAULT_DARK_BACKDROP;
+    var pair =
+      slideDef &&
+      Array.isArray(slideDef.backdrop) &&
+      slideDef.backdrop.length >= 2 &&
+      slideDef.backdrop[0] &&
+      slideDef.backdrop[1]
+        ? slideDef.backdrop
+        : defaults;
+    var colorA = String(pair[0]);
+    var colorB = String(pair[1]);
+
+    stageBackdropEl.style.setProperty("--backdrop-a", colorA);
+    stageBackdropEl.style.setProperty("--backdrop-b", colorB);
+    stageBackdropEl.style.background =
+      "radial-gradient(circle at 26% 24%, " +
+      colorA +
+      ", transparent 58%), radial-gradient(circle at 74% 76%, " +
+      colorB +
+      ", transparent 56%)";
+  }
+
+  function updateShareButtonUi() {
+    if (!btnShare) {
+      return;
+    }
+    var hasShareHandler = Boolean(activeTheme && typeof activeTheme.onSharePng === "function");
+    if (!hasShareHandler) {
+      btnShare.classList.add("is-hidden");
+      return;
+    }
+    if (canShareFiles()) {
+      btnShare.classList.remove("is-hidden");
+      if (btnShareLabel) {
+        btnShareLabel.textContent = "Compartir";
+      }
+      btnShare.setAttribute("aria-label", "Compartir imagen PNG");
+      btnShare.setAttribute("title", "Compartir imagen");
+    } else if (canCopyPngToClipboard()) {
+      btnShare.classList.remove("is-hidden");
+      if (btnShareLabel) {
+        btnShareLabel.textContent = "Copiar";
+      }
+      btnShare.setAttribute("aria-label", "Copiar imagen PNG al portapapeles");
+      btnShare.setAttribute("title", "Copiar imagen al portapapeles");
+    } else {
+      btnShare.classList.add("is-hidden");
+    }
+  }
+
   function goToSlide(index, direction) {
     if (totalSlides <= 0) {
       return;
@@ -1829,6 +2164,7 @@
       playerEl.classList.toggle("is-light-slide", isLight);
       playerEl.classList.toggle("is-dark-slide", !isLight);
     }
+    syncBackdrop(currentDef);
 
     slides.forEach(function (slideEl, idx) {
       slideEl.classList.remove("is-active");
@@ -2145,6 +2481,15 @@
       });
     }
 
+    if (btnShare) {
+      btnShare.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        if (activeTheme && typeof activeTheme.onSharePng === "function") {
+          activeTheme.onSharePng(sharedContext);
+        }
+      });
+    }
+
     document.addEventListener("visibilitychange", function () {
       state.lastFrameTs = 0;
       updatePauseUi();
@@ -2168,6 +2513,11 @@
         toggleChapterDrawer(false);
         return;
       }
+      if (ev.key === "c" || ev.key === "C") {
+        ev.preventDefault();
+        toggleChapterDrawer();
+        return;
+      }
       if (ev.key === "m" || ev.key === "M") {
         ev.preventDefault();
         audioController.toggle();
@@ -2182,7 +2532,25 @@
         updatePauseUi();
         return;
       }
-      if (ev.key === "ArrowLeft") {
+      if (ev.key === "Home") {
+        ev.preventDefault();
+        if (!audioState.userExplicitMute) {
+          audioController.unlock();
+        }
+        if (audioController.isPlaying() && state.currentIndex > 0) {
+          audioController.playCue("tap");
+        }
+        goToSlide(0, "prev");
+      } else if (ev.key === "End") {
+        ev.preventDefault();
+        if (!audioState.userExplicitMute) {
+          audioController.unlock();
+        }
+        if (audioController.isPlaying() && state.currentIndex < totalSlides - 1) {
+          audioController.playCue("tap");
+        }
+        goToSlide(totalSlides - 1, "next");
+      } else if (ev.key === "ArrowLeft") {
         ev.preventDefault();
         if (!audioState.userExplicitMute) {
           audioController.unlock();
@@ -2307,6 +2675,7 @@
       var hasExport = typeof activeTheme.onExportPng === "function";
       btnDownload.classList.toggle("is-hidden", !hasExport);
     }
+    updateShareButtonUi();
 
     renderHeader();
 
