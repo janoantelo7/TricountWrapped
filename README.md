@@ -21,12 +21,13 @@ The output is a single offline HTML file with zero external dependencies or netw
 5. **The Micro-Transaction** — Spotlights the smallest single expense of the period with a hand-drawn ink circle.
 6. **Top Categories** — Top 5 Tricount expense categories ranked by frequency (using custom categories when set and excluding generic `OTHER` unless it is the only category), showing both expense count and total spent.
 7. **Monthly Rhythm & Habits** — Interactive monthly SVG bar chart, peak/quietest months, weekday breakdown, and longest consecutive spending streak.
-8. **Thermal Receipt Summary & PNG Export** — Group/couple archetype, key period highlights, net balance summary, and one-click local PNG summary card download powered by HTML Canvas.
+8. **Thermal Receipt Summary, Web Share & PNG Export** — Group/couple archetype, key period highlights, net balance summary, and one-click native **Web Share API** (`Compartir` directly to WhatsApp, Instagram, or the OS share sheet on mobile) with automatic desktop **Clipboard PNG copy** (`Copiar`) and local PNG download fallback powered by HTML Canvas.
 
 ### Player Controls
 - **Touch / Mouse**: tap the left 30% to go back, the right 70% to advance, and press-and-hold to pause (freezing both the progress bar and active GSAP timeline while showing the `EN PAUSA` indicator).
-- **Desktop Side Navigation**: external left/right arrows (`←` / `→`) flanking the story frame on desktop viewports for one-click navigation outside the canvas.
-- **Keyboard**: `←` (previous), `→` (next), `Space` or `P` (pause / resume with the `EN PAUSA` indicator), and `M` (mute / unmute audio).
+- **Desktop Polish**: reactive ambient backdrop behind the 9:16 story frame that adapts to each slide's palette, external side navigation arrows (`←` / `→`) flanking the frame, and a subtle keyboard shortcuts footer legend.
+- **Keyboard**: `←` (previous), `→` (next), `Space` or `P` (pause / resume with the `EN PAUSA` indicator), `C` (toggle chapters drawer), `Home` / `End` (jump to first / last slide), and `M` (mute / unmute audio).
+- **Web Share & PNG Export**: native **Web Share API** (`Compartir` directly to WhatsApp, Instagram, or the OS share sheet on mobile), automatic desktop **Clipboard PNG copy** (`Copiar`), and local PNG download fallback on the summary card.
 - **Procedural Soundtrack**: synthesized 100% offline via the Web Audio API; unlocks on first interaction, toggles via the header **sound button** or `M`, and starts muted when opened with `?mute=1` (or `?mute`, `?sound=0`, `?audio=0`).
 
 ---

@@ -1568,6 +1568,7 @@ class TestMockAndRendererAndCli(unittest.TestCase):
         slide_count = len(re.findall(r'data-slide=["\']\d+["\']', html_text))
         self.assertGreaterEqual(slide_count, 1, "Expected at least one data-slide element")
         for required_hook in (
+            'id="stage-backdrop"',
             'id="story-player"',
             'id="progress-bars"',
             'id="chapter-drawer"',
@@ -1578,6 +1579,9 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             'id="pause-badge"',
             'id="btn-stage-prev"',
             'id="btn-stage-next"',
+            'id="btn-share-png"',
+            'id="btn-share-label"',
+            'id="desktop-shortcuts-hint"',
             "TricountPlayer",
         ):
             self.assertIn(required_hook, html_text)
@@ -2014,6 +2018,111 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             )
             custom_html = custom_path.read_text(encoding="utf-8")
             self._assert_procedural_audio_contract(custom_html)
+            self.assertEqual(len(re.findall(r"<script>", custom_html)), 2)
+            self.assertNotIn("GreenSock", custom_html)
+
+    def _assert_web_share_and_desktop_polish_contract(self, html_text: str) -> None:
+        """Verify shared Web Share API, clipboard PNG fallback, ambient backdrop, and desktop shortcuts."""
+        self._assert_html_is_strictly_offline(html_text)
+        self._assert_theme_agnostic_shell(html_text)
+        shell_only = self._strip_embedded_report_json(html_text)
+
+        for share_hook in (
+            "shareOrDownloadPng",
+            "canShareFiles",
+            "canCopyPngToClipboard",
+            "navigator.share",
+            "navigator.canShare",
+            "ClipboardItem",
+            "onSharePng",
+        ):
+            self.assertIn(share_hook, shell_only)
+
+        for desktop_hook in (
+            "stage-backdrop",
+            "--backdrop-a",
+            "--backdrop-b",
+            "desktop-shortcuts-hint",
+            "Home",
+            "End",
+        ):
+            self.assertIn(desktop_hook, shell_only)
+
+    def test_web_share_and_desktop_polish_contract(self) -> None:
+        """Verify Web Share API, clipboard PNG copy, ambient backdrop, and desktop shortcuts across themes."""
+        report = build_wrapped_report(generate_mock_tricount(year=2026, seed=42), year=2026)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+
+            # 1. Bundled 2026-op-art theme keeps 3 inline <script> tags and full offline share/desktop hooks.
+            op_art_path = tmp_root / "op_art_share.html"
+            render_wrapped_html(report, op_art_path, theme="2026-op-art")
+            op_art_html = op_art_path.read_text(encoding="utf-8")
+            self._assert_web_share_and_desktop_polish_contract(op_art_html)
+            self.assertEqual(len(re.findall(r"<script>", op_art_html)), 3)
+
+            # 2. Custom 3-slide theme with vendor_js=[] keeps 2 inline <script> tags with backdrop & onSharePng.
+            custom_templates = tmp_root / "templates"
+            custom_templates.mkdir()
+            for shared_file in ("shell.html", "shell.css", "player.js"):
+                shutil.copy2(DEFAULT_TEMPLATES_DIR / shared_file, custom_templates / shared_file)
+
+            mini_dir = custom_templates / "themes" / "share-mini-3"
+            mini_dir.mkdir(parents=True)
+            (mini_dir / "theme.json").write_text(
+                json.dumps(
+                    {
+                        "id": "share-mini-3",
+                        "name": "Share Mini Three",
+                        "year": 2027,
+                        "description": "Minimal 3-slide theme testing backdrop and onSharePng contracts.",
+                        "template": "slides.html",
+                        "css": "theme.css",
+                        "js": "theme.js",
+                        "vendor_js": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (mini_dir / "slides.html").write_text(
+                '{% extends "shell.html" %}\n'
+                "{% block theme_slides %}\n"
+                '<article class="slide" data-slide="0"><h1>Portada</h1></article>\n'
+                '<article class="slide" data-slide="1"><h2>Totales</h2></article>\n'
+                '<article class="slide" data-slide="2"><h2>Cierre</h2></article>\n'
+                "{% endblock %}\n",
+                encoding="utf-8",
+            )
+            (mini_dir / "theme.css").write_text(".share-mini-marker { color: inherit; }\n", encoding="utf-8")
+            (mini_dir / "theme.js").write_text(
+                "(function () {\n"
+                "  window.TricountPlayer.registerTheme({\n"
+                '    id: "share-mini-3",\n'
+                "    slides: [\n"
+                '      { id: "cover", num: "01", name: "Portada", light: true, backdrop: ["#df3b19", "#d8cbb0"] },\n'
+                '      { id: "totals", num: "02", name: "Totales", light: false, backdrop: ["#8585e8", "#2d2a4a"] },\n'
+                '      { id: "summary", num: "03", name: "Cierre", light: true, backdrop: ["#c83517", "#3a3126"] }\n'
+                "    ],\n"
+                "    mount: function () {},\n"
+                "    onSharePng: function (ctx) {\n"
+                "      return ctx && ctx.helpers && ctx.helpers.shareOrDownloadPng;\n"
+                "    }\n"
+                "  });\n"
+                "})();\n",
+                encoding="utf-8",
+            )
+
+            custom_path = tmp_root / "share_mini_3.html"
+            render_wrapped_html(
+                report,
+                custom_path,
+                templates_dir=custom_templates,
+                theme="share-mini-3",
+            )
+            custom_html = custom_path.read_text(encoding="utf-8")
+            self._assert_web_share_and_desktop_polish_contract(custom_html)
+            self.assertIn("backdrop:", custom_html)
             self.assertEqual(len(re.findall(r"<script>", custom_html)), 2)
             self.assertNotIn("GreenSock", custom_html)
 
