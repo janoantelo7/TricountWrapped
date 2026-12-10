@@ -3479,11 +3479,49 @@
     var slideEl = ctx.slides[10];
     var gsapLib = ctx.gsap;
     var footerDownloadWrap = ctx.elements.footerDownloadWrap;
-    if (!slideEl || !gsapLib) {
+    if (!slideEl) {
+      return;
+    }
+
+    var printerEl = document.getElementById("s8-printer");
+    var printerStateEl = document.getElementById("s8-printer-state");
+
+    if (!gsapLib) {
+      if (printerEl) {
+        printerEl.classList.remove("is-printing", "is-printed");
+      }
+      if (ctx.helpers.isReducedMotion()) {
+        if (printerEl) {
+          printerEl.classList.add("is-printed");
+        }
+        if (printerStateEl) {
+          printerStateEl.textContent = "LISTO";
+        }
+        return;
+      }
+      if (printerEl) {
+        printerEl.classList.add("is-printing");
+      }
+      if (printerStateEl) {
+        printerStateEl.textContent = "IMPRIMIENDO…";
+      }
+      ctx.player.scheduleTimeout(function () {
+        if (printerEl) {
+          printerEl.classList.remove("is-printing");
+          printerEl.classList.add("is-printed");
+        }
+        if (printerStateEl) {
+          printerStateEl.textContent = "LISTO";
+        }
+        if (ctx && ctx.audio && !ctx.helpers.isReducedMotion()) {
+          ctx.audio.playCue("stamp");
+        }
+      }, 1360);
       return;
     }
 
     var radarRings = slideEl.querySelectorAll(".art-radar-rings circle");
+    var printerHead = slideEl.querySelector(".printer-head");
     var receiptEl = document.getElementById("s8-receipt");
     var sealEl = slideEl.querySelector(".archetype-seal");
     var archCopyEl = slideEl.querySelector(".archetype-copy");
@@ -3492,19 +3530,30 @@
     var barcode = slideEl.querySelector(".receipt-barcode");
     var metaLine = slideEl.querySelector(".receipt-meta-line");
 
-    gsapLib.set([receiptEl, sealEl, archCopyEl, balanceNote, barcode, metaLine, footerDownloadWrap], {
-      clearProps: "all"
-    });
+    gsapLib.set(
+      [printerHead, receiptEl, sealEl, archCopyEl, balanceNote, barcode, metaLine, footerDownloadWrap],
+      { clearProps: "all" }
+    );
     gsapLib.set(radarRings, { clearProps: "all" });
     gsapLib.set(rows, { clearProps: "all" });
 
+    if (printerEl) {
+      printerEl.classList.remove("is-printing", "is-printed");
+    }
+
     if (ctx.helpers.isReducedMotion()) {
+      if (printerEl) {
+        printerEl.classList.add("is-printed");
+      }
+      if (printerStateEl) {
+        printerStateEl.textContent = "LISTO";
+      }
       return;
     }
 
     var tl = gsapLib.timeline();
 
-    // Concentric radar rings radiate behind the receipt
+    // Concentric radar rings radiate behind the printer & receipt
     if (radarRings.length) {
       tl.from(
         radarRings,
@@ -3512,7 +3561,7 @@
           scale: 0.68,
           opacity: 0,
           transformOrigin: "50% 50%",
-          duration: 0.85,
+          duration: 0.95,
           stagger: 0.065,
           ease: ctx.eases.editorial
         },
@@ -3520,23 +3569,132 @@
       );
     }
 
-    // Thermal printer paper feed from top slot
-    if (receiptEl) {
-      tl.fromTo(
-        receiptEl,
-        { y: -44, opacity: 0, clipPath: "inset(0 0 84% 0)" },
-        { y: 0, opacity: 1, clipPath: "inset(0 0 0% 0)", duration: 0.76, ease: ctx.eases.editorial },
-        0.06
+    // Printer slot bezel snaps into place and activates printing indicator
+    if (printerHead) {
+      tl.from(
+        printerHead,
+        {
+          y: -12,
+          opacity: 0,
+          duration: 0.28,
+          ease: ctx.eases.editorial
+        },
+        0
       );
     }
 
-    // Retro red postmark archetype seal slams onto the thermal sheet (preserves -6deg & 0.92 opacity)
+    tl.call(
+      function () {
+        if (printerEl) {
+          printerEl.classList.remove("is-printed");
+          printerEl.classList.add("is-printing");
+        }
+        if (printerStateEl) {
+          printerStateEl.textContent = "IMPRIMIENDO…";
+        }
+      },
+      null,
+      0.04
+    );
+
+    // Mechanical stepper-motor thermal paper feed downward out of the top slot
+    if (receiptEl) {
+      var feedStops = [-87, -73, -59, -46, -34, -23, -13, -5, 0];
+      var feedCursor = 0.1;
+
+      gsapLib.set(receiptEl, { yPercent: -102, opacity: 1 });
+
+      feedStops.forEach(function (stopPct, stepIdx) {
+        var stepDur = stepIdx === feedStops.length - 1 ? 0.11 : 0.095;
+        var dwell = stepIdx === feedStops.length - 1 ? 0 : 0.042;
+
+        tl.to(
+          receiptEl,
+          {
+            yPercent: stopPct,
+            duration: stepDur,
+            ease: "power2.out"
+          },
+          feedCursor
+        );
+
+        // Subtle mechanical stepper jitter on the printer housing during each feed burst
+        if (printerHead) {
+          tl.to(
+            printerHead,
+            {
+              x: stepIdx % 2 === 0 ? 0.6 : -0.6,
+              duration: 0.04,
+              yoyo: true,
+              repeat: 1,
+              ease: "none"
+            },
+            feedCursor
+          );
+        }
+
+        // Tactile thermal-printer feed tick cue on alternating bursts
+        if (stepIdx % 2 === 0) {
+          tl.call(
+            function () {
+              if (ctx && ctx.audio && !ctx.helpers.isReducedMotion()) {
+                ctx.audio.playCue("type");
+              }
+            },
+            null,
+            feedCursor
+          );
+        }
+
+        feedCursor += stepDur + dwell;
+      });
+
+      // Tiny paper tension settle right as the feed finishes
+      tl.to(
+        receiptEl,
+        {
+          y: 3,
+          duration: 0.07,
+          ease: "power1.out"
+        },
+        feedCursor
+      );
+      tl.to(
+        receiptEl,
+        {
+          y: 0,
+          duration: 0.16,
+          ease: "power2.out",
+          clearProps: "transform"
+        },
+        feedCursor + 0.07
+      );
+
+      // Flip printer LED from printing vermilion to ready olive
+      tl.call(
+        function () {
+          if (printerEl) {
+            printerEl.classList.remove("is-printing");
+            printerEl.classList.add("is-printed");
+          }
+          if (printerStateEl) {
+            printerStateEl.textContent = "LISTO";
+          }
+        },
+        null,
+        feedCursor + 0.04
+      );
+    }
+
+    // Retro red postmark archetype seal slams onto the freshly printed thermal sheet
+    // (preserves static -6deg rotation and 0.92 opacity)
+    var stampAt = 1.44;
     if (sealEl) {
       tl.fromTo(
         sealEl,
         { scale: 2.15, rotation: -30, opacity: 0 },
-        { scale: 1, rotation: -6, opacity: 0.92, duration: 0.52, ease: ctx.eases.stamp },
-        0.48
+        { scale: 1, rotation: -6, opacity: 0.92, duration: 0.5, ease: ctx.eases.stamp },
+        stampAt
       );
       tl.call(
         function () {
@@ -3545,46 +3703,17 @@
           }
         },
         null,
-        0.48
+        stampAt
       );
     }
 
-    if (archCopyEl) {
-      tl.from(archCopyEl, { x: -12, opacity: 0, duration: 0.42, ease: ctx.eases.editorial }, 0.56);
-    }
-
-    // Receipt highlight lines print sequentially
-    if (rows.length) {
-      tl.from(
-        rows,
-        { y: 10, opacity: 0, duration: 0.36, stagger: 0.08, ease: ctx.eases.editorial },
-        0.64
-      );
-    }
-
-    if (balanceNote && !balanceNote.classList.contains("is-hidden")) {
-      tl.from(balanceNote, { y: 8, opacity: 0, duration: 0.34, ease: ctx.eases.editorial }, 0.98);
-    }
-
-    if (barcode) {
-      tl.from(
-        barcode,
-        { clipPath: "inset(0 100% 0 0)", opacity: 0, duration: 0.48, ease: ctx.eases.editorial },
-        1.04
-      );
-    }
-
-    if (metaLine) {
-      tl.from(metaLine, { opacity: 0, duration: 0.34, ease: "power2.out" }, 1.18);
-    }
-
-    // Bottom PNG download + Replay CTA bar slides up cleanly
+    // Bottom PNG download + Share + Replay CTA bar slides up cleanly as printing finishes
     if (footerDownloadWrap) {
       tl.fromTo(
         footerDownloadWrap,
         { y: 18, opacity: 0 },
         { y: 0, opacity: 1, duration: 0.44, ease: ctx.eases.cardPop, clearProps: "transform" },
-        0.86
+        1.32
       );
     }
 

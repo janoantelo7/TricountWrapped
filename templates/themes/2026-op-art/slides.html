@@ -561,7 +561,21 @@
 
           <div class="slide-inner summary-layout">
             <div class="receipt-scroll-wrap">
-              <div class="thermal-receipt receipt-print-target" id="s8-receipt">
+              <div class="receipt-printer" id="s8-printer">
+                <div class="printer-head" aria-hidden="true">
+                  <div class="printer-bezel-row">
+                    <span class="printer-status">
+                      <span class="printer-led"></span>
+                      <span class="printer-model">TP-26 · TÉRMICA</span>
+                    </span>
+                    <span class="printer-state" id="s8-printer-state">LISTO</span>
+                  </div>
+                  <div class="printer-slot">
+                    <div class="printer-tear-bar"></div>
+                  </div>
+                </div>
+                <div class="receipt-chute">
+                  <div class="thermal-receipt receipt-print-target" id="s8-receipt">
                 <div class="receipt-edge receipt-edge-top" aria-hidden="true"></div>
                 <div class="receipt-body">
                   <div class="receipt-header">
@@ -574,7 +588,7 @@
                   <div class="receipt-divider"></div>
 
                   <!-- Circular retro rubber-stamp archetype badge with concentric rings -->
-                  <div class="receipt-archetype-row anim-stamp" style="--delay: 360ms;">
+                  <div class="receipt-archetype-row anim-stamp" style="--delay: 1380ms;">
                     <div class="archetype-seal" aria-hidden="true">
                       <svg viewBox="0 0 100 100" width="80" height="80">
                         <defs>
@@ -617,6 +631,8 @@
                   </div>
                 </div>
                 <div class="receipt-edge receipt-edge-bottom" aria-hidden="true"></div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
