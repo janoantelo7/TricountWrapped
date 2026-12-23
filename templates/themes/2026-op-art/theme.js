@@ -19,72 +19,443 @@
   var RIVALRY_SUSPENSE_MS = 1450;
   var EPIC_SUSPENSE_MS = 1350;
   var ZINE_TILTS = ["-0.85deg", "0.55deg", "-0.45deg", "0.65deg", "-0.55deg"];
-  var ES_SHORT_WEEKDAYS = ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"];
+  var SHORT_WEEKDAYS = {
+    es: ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"],
+    en: ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
+  };
+
+  var COPY = {
+    es: {
+      editionSolo: "EDICIÓN INDIVIDUAL",
+      editionCouple: "EDICIÓN PAREJA",
+      editionGroup: "EDICIÓN GRUPO",
+      s2KickerSolo: "03 / EL GRAN TOTAL",
+      s2KickerCouple: "03 / ENTRE LOS DOS",
+      s2KickerGroup: "03 / ENTRE TODOS",
+      s2KickerGroupPrefix: "03 / ENTRE LOS ",
+      s1SubtitleSoloAll: "Todo tu historial en tickets, cafés y cuentas claras.",
+      s1SubtitleSoloYear: "Tu año en tickets, cafés y cuentas claras.",
+      s1SubtitleCoupleAll: "Todo vuestro historial en tickets, cafés compartidos y cuentas claras.",
+      s1SubtitleCoupleYear: "Vuestro año en tickets, cafés compartidos y cuentas claras.",
+      s1SubtitleGroupAll: "Todo vuestro historial en tickets, planes compartidos y cuentas claras.",
+      s1SubtitleGroupYear: "Vuestro año en tickets, planes compartidos y cuentas claras.",
+      s2LeadSoloAll: "En todo este tiempo registraste",
+      s2LeadSoloYear: "Este año registraste",
+      s2LeadGroupAll: "En todo este tiempo movisteis juntos",
+      s2LeadGroupYear: "Este año movisteis juntos",
+      archetypeKickerSolo: "TU ARQUETIPO",
+      archetypeKickerGroup: "VUESTRO ARQUETIPO",
+      sealTopSolo: "• TICKET OFICIAL •",
+      sealTopCouple: "• PAREJA OFICIAL •",
+      sealTopGroup: "• GRUPO OFICIAL •",
+      sealBot: "CUENTAS CLARAS",
+      sealCanvasTopSolo: "TICKET",
+      sealCanvasTopCouple: "PAREJA",
+      sealCanvasTopGroup: "GRUPO",
+      sealCanvasOfficial: "OFICIAL",
+      ticketHeaderSolo: "TICKET OFICIAL",
+      ticketHeaderCouple: "TICKET OFICIAL DE PAREJA",
+      ticketHeaderGroup: "TICKET OFICIAL DE GRUPO",
+      footerTagSolo: "HECHO CON ♥",
+      footerTagCouple: "HECHO CON ♥ EN PAREJA",
+      footerTagGroup: "HECHO CON ♥ EN GRUPO",
+      canvasWatermarkSolo: "TRICOUNT WRAPPED",
+      canvasWatermarkCouple: "TRICOUNT WRAPPED · EDICIÓN PAREJA",
+      canvasWatermarkGroup: "TRICOUNT WRAPPED · EDICIÓN GRUPO",
+      allTimeYearLabel: "TODO",
+      defaultTitle: "Vuestro Tricount",
+      participantFallback: "Participante",
+      paidByPrefix: "PAGÓ ",
+      categoryFallbackUpper: "OTRO",
+      categoryLabelFallback: "Categoría",
+      firstEmptyDate: "El primer registro que abrió este periodo.",
+      firstEmptyTag: "ARCHIVO #01",
+      firstEmptyDesc: "Sin registro inaugural",
+      firstEmptyFootnote: "Cuando registres el primer ticket, aparecerá aquí.",
+      firstDefaultDesc: "Primer gasto del periodo",
+      firstDateAllSoloPrefix: "El ",
+      firstDateAllSoloSuffix: " abriste este historial.",
+      firstDateAllGroupPrefix: "El ",
+      firstDateAllGroupSuffix: " abristeis este historial.",
+      firstDateYearPrefix: "El ",
+      firstDateYearSuffix: " se estrenó el marcador.",
+      dayTagPrefix: "DÍA #",
+      splitBetweenPrefix: "Repartido entre ",
+      splitAmongPrefix: "Repartido entre ",
+      firstSoloFootnote: "Tu primer apunte registrado en este periodo.",
+      firstGroupFootnote: "Un ticket inaugural que dio el pistoletazo de salida.",
+      funPrefix: "Con esto daba para unos ",
+      funEmptySolo: "Cada gasto cuenta tu historia.",
+      funEmptyGroup: "Cada gasto cuenta una historia compartida.",
+      badgeTopAmount: "Mayor importe",
+      badgeTopCount: "Más veces",
+      metricTotalPaid: "Total adelantado",
+      metricTimesPaid: "Veces que pagó",
+      timeSingular: "vez",
+      timePlural: "veces",
+      avgReceiptPrefix: "TICKET MEDIO: ",
+      balancePrefix: "BALANCE: ",
+      rivalryTaglineFallback: "Un equipo financiero casi sincronizado.",
+      epicSuspenseAll: "¿Dónde voló la cartera en todo este tiempo?",
+      epicSuspenseYear: "¿Dónde voló la cartera este año?",
+      epicRankOne: "TICKET #01",
+      epicDefaultDesc: "Gasto destacado",
+      epicRunnerDescFallback: "Gasto",
+      microEmpty: "Sin micro-gastos",
+      microDefaultDesc: "Gasto mínimo",
+      quoteOpen: "«",
+      quoteClose: "»",
+      classicsHeadingSolo: "Tu ADN de gastos",
+      classicsHeadingGroup: "Vuestro ADN de gastos",
+      classicsEmpty: "No hay categorías registradas en este periodo.",
+      classicsFootVerb: " gana por goleada con ",
+      classicsExpenseSingular: "gasto registrado",
+      classicsExpensePlural: "gastos registrados",
+      classicsTotalSuffix: " en total).",
+      rhythmKickerAll: "08 / RITMO HISTÓRICO",
+      rhythmKickerYear: "08 / RITMO DEL AÑO",
+      rhythmPeakSuffix: " fue imparable",
+      rhythmHeadingAll: "Mes a mes",
+      rhythmHeadingYear: "Ritmo del año",
+      rhythmTooltipRecordPrefix: "RÉCORD: ",
+      rhythmExpenseSingular: "GASTO",
+      rhythmExpensePlural: "GASTOS",
+      rhythmChartAriaDefault: "Gráfico mensual de gastos de enero a diciembre",
+      rhythmChartAriaSingle: "Gráfico mensual de gastos de ",
+      rhythmChartAriaFrom: "Gráfico mensual de gastos de ",
+      rhythmChartAriaTo: " a ",
+      rhythmStreakTag: "RACHA RÉCORD",
+      daySingular: "día",
+      dayPlural: "días",
+      streakExpenseSingular: "gasto seguido",
+      streakExpensePlural: "gastos seguidos",
+      rhythmWeekdayTag: "DÍA ESTRELLA",
+      rhythmWeekdayAria: "Gasto por día de la semana",
+      rhythmSingleMonthPrefix: "Todos los gastos del periodo se concentraron en ",
+      rhythmQuietZeroPrefix: "Mes más tranquilo: ",
+      rhythmQuietZeroMid: " (sin gastos) · Con movimiento, el más zen fue ",
+      rhythmQuietStdPrefix: "Mes más zen del periodo: ",
+      rhythmQuietStdMid: " con solo ",
+      calHeadingSolo: "Tu mapa de actividad",
+      calHeadingGroup: "Vuestro mapa de actividad",
+      calEmpty: "Sin días registrados para mostrar el calendario.",
+      calReadoutPeakPrefix: "PULSA UN DÍA · PICO: ",
+      calReadoutFallback: "PULSA CUALQUIER DÍA CON COLOR PARA VER EL DETALLE.",
+      personaKicker: "10 / PERSONALIDAD FINANCIERA",
+      summaryTitleFallback: "Equipo Imparable",
+      summarySubtitleFallback: "Cuentas claras y mil planes juntos.",
+      balanceNotePrefix: "BALANCE GASTOS: ",
+      canvasBalancePrefix: "BALANCE: ",
+      moreLowerSuffix: " más",
+      moreUpperSuffix: " MÁS",
+      generatedFallback: "TICKET OFICIAL",
+      printerReady: "LISTO",
+      printerPrinting: "IMPRIMIENDO…",
+      shareTextSolo: "Mi resumen de Tricount Wrapped",
+      shareTextGroup: "Nuestro resumen de Tricount Wrapped",
+      downloadSavedFlash: "¡Ticket guardado!",
+      downloadDefaultFallback: "Guardar ticket PNG",
+      shareDefaultFallback: "Compartir",
+      shareSharedFlash: "¡Compartido!",
+      shareCopiedFlash: "¡Copiado!",
+      shareSavedFlash: "¡Guardado!",
+      chapters: [
+        "Portada",
+        "El primer ticket",
+        "El gran total",
+        "El gran duelo",
+        "El capricho del año",
+        "El micro-gasto",
+        "Vuestro ADN de gastos",
+        "Ritmo del año",
+        "Constancia diaria",
+        "Personalidad financiera",
+        "El ticket final"
+      ],
+      allTimeChapters: {
+        4: "El gran capricho",
+        7: "Ritmo mes a mes"
+      }
+    },
+    en: {
+      editionSolo: "SOLO EDITION",
+      editionCouple: "COUPLE EDITION",
+      editionGroup: "GROUP EDITION",
+      s2KickerSolo: "03 / THE GRAND TOTAL",
+      s2KickerCouple: "03 / BETWEEN THE TWO",
+      s2KickerGroup: "03 / ALL TOGETHER",
+      s2KickerGroupPrefix: "03 / AMONG ALL ",
+      s1SubtitleSoloAll: "Your entire history in receipts, coffees, and clear tabs.",
+      s1SubtitleSoloYear: "Your year in receipts, coffees, and clear tabs.",
+      s1SubtitleCoupleAll: "Your entire shared history in receipts, coffees, and clear tabs.",
+      s1SubtitleCoupleYear: "Your year in receipts, shared coffees, and clear tabs.",
+      s1SubtitleGroupAll: "Your entire shared history in receipts, plans, and clear tabs.",
+      s1SubtitleGroupYear: "Your year in receipts, shared plans, and clear tabs.",
+      s2LeadSoloAll: "Over all this time, you logged",
+      s2LeadSoloYear: "This year you logged",
+      s2LeadGroupAll: "Over all this time, you spent together",
+      s2LeadGroupYear: "This year you spent together",
+      archetypeKickerSolo: "YOUR ARCHETYPE",
+      archetypeKickerGroup: "YOUR ARCHETYPE",
+      sealTopSolo: "• OFFICIAL •",
+      sealTopCouple: "• COUPLE SEAL •",
+      sealTopGroup: "• GROUP SEAL •",
+      sealBot: "CLEAR TABS",
+      sealCanvasTopSolo: "RECEIPT",
+      sealCanvasTopCouple: "COUPLE",
+      sealCanvasTopGroup: "GROUP",
+      sealCanvasOfficial: "OFFICIAL",
+      ticketHeaderSolo: "OFFICIAL RECEIPT",
+      ticketHeaderCouple: "COUPLE RECEIPT",
+      ticketHeaderGroup: "GROUP RECEIPT",
+      footerTagSolo: "MADE WITH ♥",
+      footerTagCouple: "MADE WITH ♥ · COUPLE",
+      footerTagGroup: "MADE WITH ♥ · GROUP",
+      canvasWatermarkSolo: "TRICOUNT WRAPPED",
+      canvasWatermarkCouple: "TRICOUNT WRAPPED · COUPLE EDITION",
+      canvasWatermarkGroup: "TRICOUNT WRAPPED · GROUP EDITION",
+      allTimeYearLabel: "ALL",
+      defaultTitle: "Your Tricount",
+      participantFallback: "Participant",
+      paidByPrefix: "PAID BY ",
+      categoryFallbackUpper: "OTHER",
+      categoryLabelFallback: "Category",
+      firstEmptyDate: "The first entry that opened this period.",
+      firstEmptyTag: "ARCHIVE #01",
+      firstEmptyDesc: "No inaugural entry",
+      firstEmptyFootnote: "Once you log your first receipt, it will show up here.",
+      firstDefaultDesc: "First expense of the period",
+      firstDateAllSoloPrefix: "On ",
+      firstDateAllSoloSuffix: ", you started this history.",
+      firstDateAllGroupPrefix: "On ",
+      firstDateAllGroupSuffix: ", you started this history.",
+      firstDateYearPrefix: "On ",
+      firstDateYearSuffix: ", the scoreboard opened.",
+      dayTagPrefix: "DAY #",
+      splitBetweenPrefix: "Split between ",
+      splitAmongPrefix: "Split among ",
+      firstSoloFootnote: "Your first entry logged in this period.",
+      firstGroupFootnote: "An opening receipt that kicked things off.",
+      funPrefix: "That could have bought about ",
+      funEmptySolo: "Every expense tells your story.",
+      funEmptyGroup: "Every expense tells a shared story.",
+      badgeTopAmount: "Biggest spend",
+      badgeTopCount: "Most times",
+      metricTotalPaid: "Total paid",
+      metricTimesPaid: "Times paid",
+      timeSingular: "time",
+      timePlural: "times",
+      avgReceiptPrefix: "AVG RECEIPT: ",
+      balancePrefix: "BALANCE: ",
+      rivalryTaglineFallback: "A nearly synchronized financial team.",
+      epicSuspenseAll: "Where did the wallet fly all this time?",
+      epicSuspenseYear: "Where did the wallet fly this year?",
+      epicRankOne: "RECEIPT #01",
+      epicDefaultDesc: "Featured expense",
+      epicRunnerDescFallback: "Expense",
+      microEmpty: "No micro-expenses",
+      microDefaultDesc: "Smallest expense",
+      quoteOpen: "“",
+      quoteClose: "”",
+      classicsHeadingSolo: "Your spending DNA",
+      classicsHeadingGroup: "Your spending DNA",
+      classicsEmpty: "No categories logged in this period.",
+      classicsFootVerb: " takes the crown with ",
+      classicsExpenseSingular: "logged expense",
+      classicsExpensePlural: "logged expenses",
+      classicsTotalSuffix: " total).",
+      rhythmKickerAll: "08 / ALL-TIME RHYTHM",
+      rhythmKickerYear: "08 / YEAR IN RHYTHM",
+      rhythmPeakSuffix: " was unstoppable",
+      rhythmHeadingAll: "Month by month",
+      rhythmHeadingYear: "Year in rhythm",
+      rhythmTooltipRecordPrefix: "RECORD: ",
+      rhythmExpenseSingular: "EXPENSE",
+      rhythmExpensePlural: "EXPENSES",
+      rhythmChartAriaDefault: "Monthly expense chart from January to December",
+      rhythmChartAriaSingle: "Monthly expense chart for ",
+      rhythmChartAriaFrom: "Monthly expense chart from ",
+      rhythmChartAriaTo: " to ",
+      rhythmStreakTag: "RECORD STREAK",
+      daySingular: "day",
+      dayPlural: "days",
+      streakExpenseSingular: "consecutive expense",
+      streakExpensePlural: "consecutive expenses",
+      rhythmWeekdayTag: "STAR DAY",
+      rhythmWeekdayAria: "Spending by day of the week",
+      rhythmSingleMonthPrefix: "All expenses in this period happened in ",
+      rhythmQuietZeroPrefix: "Quietest month: ",
+      rhythmQuietZeroMid: " (no expenses) · Among active months, the calmest was ",
+      rhythmQuietStdPrefix: "Calmest month of the period: ",
+      rhythmQuietStdMid: " with just ",
+      calHeadingSolo: "Your activity map",
+      calHeadingGroup: "Your activity map",
+      calEmpty: "No logged days to display on the calendar.",
+      calReadoutPeakPrefix: "TAP A DAY · PEAK: ",
+      calReadoutFallback: "TAP ANY COLORED DAY FOR DETAILS.",
+      personaKicker: "10 / FINANCIAL PERSONALITY",
+      summaryTitleFallback: "Unstoppable Team",
+      summarySubtitleFallback: "Clear tabs and a thousand plans together.",
+      balanceNotePrefix: "EXPENSE BALANCE: ",
+      canvasBalancePrefix: "BALANCE: ",
+      moreLowerSuffix: " more",
+      moreUpperSuffix: " MORE",
+      generatedFallback: "OFFICIAL RECEIPT",
+      printerReady: "READY",
+      printerPrinting: "PRINTING…",
+      shareTextSolo: "My Tricount Wrapped summary",
+      shareTextGroup: "Our Tricount Wrapped summary",
+      downloadSavedFlash: "Receipt saved!",
+      downloadDefaultFallback: "Save receipt PNG",
+      shareDefaultFallback: "Share",
+      shareSharedFlash: "Shared!",
+      shareCopiedFlash: "Copied!",
+      shareSavedFlash: "Saved!",
+      chapters: [
+        "Cover",
+        "The first receipt",
+        "The grand total",
+        "The big showdown",
+        "Splurge of the year",
+        "The micro-expense",
+        "Your spending DNA",
+        "Year in rhythm",
+        "Daily consistency",
+        "Financial personality",
+        "The final receipt"
+      ],
+      allTimeChapters: {
+        4: "The biggest splurge",
+        7: "Month by month"
+      }
+    }
+  };
 
   var s7PeakCenterX = null;
+  var cachedDownloadDefaultLabel = null;
 
   /* ------------------------------------------------------------------------
-     Theme-Specific Copy & Date Helpers
+     Theme-Specific Copy, Pluralization & Date Helpers
      ------------------------------------------------------------------------ */
 
-  function getParticipantCopy(meta) {
-    var participantsList = Array.isArray(meta.participants) ? meta.participants : [];
+  function getLang(ctx) {
+    var raw =
+      (ctx && ctx.lang) ||
+      (ctx && ctx.meta && ctx.meta.lang) ||
+      (document.documentElement && document.documentElement.getAttribute("lang")) ||
+      "es";
+    return String(raw).trim().toLowerCase() === "en" ? "en" : "es";
+  }
+
+  function getCopy(ctx) {
+    return COPY[getLang(ctx)];
+  }
+
+  function formatNumberLocale(helpers, value, decimals, lang) {
+    if (helpers && typeof helpers.formatNumber === "function") {
+      return helpers.formatNumber(value, decimals, lang);
+    }
+    if (helpers && typeof helpers.formatSpanishNumber === "function") {
+      return helpers.formatSpanishNumber(value, decimals);
+    }
+    return String(Math.round(Number(value || 0)));
+  }
+
+  function formatCurrencyLocale(helpers, value, symbol, lang) {
+    if (helpers && typeof helpers.formatCurrency === "function") {
+      return helpers.formatCurrency(value, symbol, lang);
+    }
+    return String(Number(value || 0).toFixed(2)) + " " + (symbol || "€");
+  }
+
+  function formatPctLocale(helpers, value, lang) {
+    if (helpers && typeof helpers.formatPct === "function") {
+      return helpers.formatPct(value, lang);
+    }
+    return String(Math.round(Number(value || 0))) + "%";
+  }
+
+  function formatTimesCount(count, copy) {
+    return count + " " + (count === 1 ? copy.timeSingular : copy.timePlural);
+  }
+
+  function formatDaysCount(days, copy) {
+    return days + " " + (days === 1 ? copy.daySingular : copy.dayPlural);
+  }
+
+  function formatExpenseCount(count, copy) {
+    return count + " " + (count === 1 ? copy.rhythmExpenseSingular : copy.rhythmExpensePlural);
+  }
+
+  function formatStreakExpenses(count, copy) {
+    return count + " " + (count === 1 ? copy.streakExpenseSingular : copy.streakExpensePlural);
+  }
+
+  function formatMoreSuffix(extraCount, copy, uppercase) {
+    if (extraCount <= 0) {
+      return "";
+    }
+    return " (+" + extraCount + (uppercase ? copy.moreUpperSuffix : copy.moreLowerSuffix) + ")";
+  }
+
+  function getParticipantCopy(meta, lang) {
+    var safeMeta = meta || {};
+    var resolvedLang = String(lang || safeMeta.lang || "es").trim().toLowerCase() === "en" ? "en" : "es";
+    var dict = COPY[resolvedLang];
+    var participantsList = Array.isArray(safeMeta.participants) ? safeMeta.participants : [];
     var count = participantsList.length;
     if (count === 1) {
       return {
-        editionLabel: "EDICIÓN INDIVIDUAL",
-        s2Kicker: "03 / EL GRAN TOTAL",
-        s1Subtitle: meta.is_all_time
-          ? "Todo tu historial en tickets, cafés y cuentas claras."
-          : "Tu año en tickets, cafés y cuentas claras.",
-        s2Lead: meta.is_all_time
-          ? "En todo este tiempo registraste"
-          : "Este año registraste",
-        archetypeKicker: "TU ARQUETIPO",
-        sealTop: "• TICKET OFICIAL •",
-        sealCanvasTop: "TICKET",
-        ticketHeader: "TICKET OFICIAL",
-        footerTag: "HECHO CON ♥",
-        canvasWatermark: "TRICOUNT WRAPPED"
+        editionLabel: dict.editionSolo,
+        s2Kicker: dict.s2KickerSolo,
+        s1Subtitle: safeMeta.is_all_time ? dict.s1SubtitleSoloAll : dict.s1SubtitleSoloYear,
+        s2Lead: safeMeta.is_all_time ? dict.s2LeadSoloAll : dict.s2LeadSoloYear,
+        archetypeKicker: dict.archetypeKickerSolo,
+        sealTop: dict.sealTopSolo,
+        sealBot: dict.sealBot,
+        sealCanvasTop: dict.sealCanvasTopSolo,
+        sealCanvasOfficial: dict.sealCanvasOfficial,
+        ticketHeader: dict.ticketHeaderSolo,
+        footerTag: dict.footerTagSolo,
+        canvasWatermark: dict.canvasWatermarkSolo,
+        shareTextBase: dict.shareTextSolo
       };
     }
     if (count === 2) {
       return {
-        editionLabel: "EDICIÓN PAREJA",
-        s2Kicker: "03 / ENTRE LOS DOS",
-        s1Subtitle: meta.is_all_time
-          ? "Todo vuestro historial en tickets, cafés compartidos y cuentas claras."
-          : "Vuestro año en tickets, cafés compartidos y cuentas claras.",
-        s2Lead: meta.is_all_time
-          ? "En todo este tiempo movisteis juntos"
-          : "Este año movisteis juntos",
-        archetypeKicker: "VUESTRO ARQUETIPO",
-        sealTop: "• PAREJA OFICIAL •",
-        sealCanvasTop: "PAREJA",
-        ticketHeader: "TICKET OFICIAL DE PAREJA",
-        footerTag: "HECHO CON ♥ EN PAREJA",
-        canvasWatermark: "TRICOUNT WRAPPED · EDICIÓN PAREJA"
+        editionLabel: dict.editionCouple,
+        s2Kicker: dict.s2KickerCouple,
+        s1Subtitle: safeMeta.is_all_time ? dict.s1SubtitleCoupleAll : dict.s1SubtitleCoupleYear,
+        s2Lead: safeMeta.is_all_time ? dict.s2LeadGroupAll : dict.s2LeadGroupYear,
+        archetypeKicker: dict.archetypeKickerGroup,
+        sealTop: dict.sealTopCouple,
+        sealBot: dict.sealBot,
+        sealCanvasTop: dict.sealCanvasTopCouple,
+        sealCanvasOfficial: dict.sealCanvasOfficial,
+        ticketHeader: dict.ticketHeaderCouple,
+        footerTag: dict.footerTagCouple,
+        canvasWatermark: dict.canvasWatermarkCouple,
+        shareTextBase: dict.shareTextGroup
       };
     }
     return {
-      editionLabel: count > 2 ? "EDICIÓN GRUPO (" + count + ")" : "EDICIÓN GRUPO",
-      s2Kicker: count > 2 ? "03 / ENTRE LOS " + count : "03 / ENTRE TODOS",
-      s1Subtitle: meta.is_all_time
-        ? "Todo vuestro historial en tickets, planes compartidos y cuentas claras."
-        : "Vuestro año en tickets, planes compartidos y cuentas claras.",
-      s2Lead: meta.is_all_time
-        ? "En todo este tiempo movisteis juntos"
-        : "Este año movisteis juntos",
-      archetypeKicker: "VUESTRO ARQUETIPO",
-      sealTop: "• GRUPO OFICIAL •",
-      sealCanvasTop: "GRUPO",
-      ticketHeader: "TICKET OFICIAL DE GRUPO",
-      footerTag: "HECHO CON ♥ EN GRUPO",
-      canvasWatermark: "TRICOUNT WRAPPED · EDICIÓN GRUPO"
+      editionLabel: count > 2 ? dict.editionGroup + " (" + count + ")" : dict.editionGroup,
+      s2Kicker: count > 2 ? dict.s2KickerGroupPrefix + count : dict.s2KickerGroup,
+      s1Subtitle: safeMeta.is_all_time ? dict.s1SubtitleGroupAll : dict.s1SubtitleGroupYear,
+      s2Lead: safeMeta.is_all_time ? dict.s2LeadGroupAll : dict.s2LeadGroupYear,
+      archetypeKicker: dict.archetypeKickerGroup,
+      sealTop: dict.sealTopGroup,
+      sealBot: dict.sealBot,
+      sealCanvasTop: dict.sealCanvasTopGroup,
+      sealCanvasOfficial: dict.sealCanvasOfficial,
+      ticketHeader: dict.ticketHeaderGroup,
+      footerTag: dict.footerTagGroup,
+      canvasWatermark: dict.canvasWatermarkGroup,
+      shareTextBase: dict.shareTextGroup
     };
   }
 
-  function getSpanishShortWeekday(isoDate) {
+  function getShortWeekday(isoDate, lang) {
     if (!isoDate) {
       return "";
     }
@@ -96,7 +467,8 @@
     if (isNaN(dt.getTime())) {
       return "";
     }
-    return ES_SHORT_WEEKDAYS[dt.getDay()] || "";
+    var table = SHORT_WEEKDAYS[lang === "en" ? "en" : "es"];
+    return table[dt.getDay()] || "";
   }
 
   function getMonthYear(m) {
@@ -144,13 +516,15 @@
 
   function renderSlide1Cover(ctx) {
     var meta = ctx.meta;
+    var lang = getLang(ctx);
+    var dict = COPY[lang];
     var periodEl = document.getElementById("s1-period");
     var editionEl = document.getElementById("s1-edition");
     var yearEl = document.getElementById("s1-year");
     var titleEl = document.getElementById("s1-title");
     var participantsEl = document.getElementById("s1-participants");
     var subtitleEl = document.getElementById("s1-subtitle");
-    var copy = getParticipantCopy(meta);
+    var copy = getParticipantCopy(meta, lang);
 
     if (periodEl) {
       periodEl.textContent = "TRICOUNT WRAPPED";
@@ -162,13 +536,13 @@
       if (meta.year) {
         yearEl.textContent = String(meta.year);
       } else if (meta.is_all_time) {
-        yearEl.textContent = "TODO";
+        yearEl.textContent = dict.allTimeYearLabel;
       } else {
         yearEl.textContent = String(meta.period_label || "2026");
       }
     }
     if (titleEl) {
-      titleEl.textContent = meta.title || "Vuestro Tricount";
+      titleEl.textContent = meta.title || dict.defaultTitle;
     }
     if (participantsEl) {
       participantsEl.innerHTML = "";
@@ -429,8 +803,11 @@
     var first = ctx.firstExpense || null;
     var meta = ctx.meta || {};
     var helpers = ctx.helpers;
+    var lang = getLang(ctx);
+    var dict = COPY[lang];
     var participants = Array.isArray(meta.participants) ? meta.participants : [];
     var isSolo = participants.length <= 1;
+    var symbol = meta.currency_symbol || "€";
 
     var dateEl = document.getElementById("s-first-date");
     var dayTagEl = document.getElementById("s-first-day-tag");
@@ -442,16 +819,16 @@
 
     if (!first) {
       if (dateEl) {
-        dateEl.textContent = "El primer registro que abrió este periodo.";
+        dateEl.textContent = dict.firstEmptyDate;
       }
       if (dayTagEl) {
-        dayTagEl.textContent = "ARCHIVO #01";
+        dayTagEl.textContent = dict.firstEmptyTag;
       }
       if (typedEl) {
-        typedEl.textContent = "Sin registro inaugural";
+        typedEl.textContent = dict.firstEmptyDesc;
       }
       if (amountEl) {
-        amountEl.textContent = helpers.formatCurrency(0, meta.currency_symbol || "€");
+        amountEl.textContent = formatCurrencyLocale(helpers, 0, symbol, lang);
       }
       if (payerEl) {
         payerEl.textContent = "";
@@ -462,7 +839,7 @@
         catEl.classList.add("is-hidden");
       }
       if (splitEl) {
-        splitEl.textContent = "Cuando registres el primer ticket, aparecerá aquí.";
+        splitEl.textContent = dict.firstEmptyFootnote;
       }
       return;
     }
@@ -471,40 +848,41 @@
       var longDate = first.date_long_formatted || first.date_formatted || first.date || "";
       if (meta.is_all_time) {
         dateEl.textContent = isSolo
-          ? "El " + longDate + " abriste este historial."
-          : "El " + longDate + " abristeis este historial.";
+          ? dict.firstDateAllSoloPrefix + longDate + dict.firstDateAllSoloSuffix
+          : dict.firstDateAllGroupPrefix + longDate + dict.firstDateAllGroupSuffix;
       } else {
-        dateEl.textContent = "El " + longDate + " se estrenó el marcador.";
+        dateEl.textContent = dict.firstDateYearPrefix + longDate + dict.firstDateYearSuffix;
       }
     }
     if (dayTagEl) {
-      var weekday = getSpanishShortWeekday(first.date);
+      var weekday = getShortWeekday(first.date, lang);
       var dayNum = Number(first.days_into_year || 1);
-      dayTagEl.textContent = (weekday ? weekday + " · " : "") + "DÍA #" + String(dayNum);
+      dayTagEl.textContent = (weekday ? weekday + " · " : "") + dict.dayTagPrefix + String(dayNum);
     }
     if (typedEl) {
-      typedEl.textContent = first.description || "Primer gasto del periodo";
+      typedEl.textContent = first.description || dict.firstDefaultDesc;
     }
     if (amountEl) {
       amountEl.textContent =
-        first.amount_formatted || helpers.formatCurrency(first.amount || 0, meta.currency_symbol || "€");
+        first.amount_formatted || formatCurrencyLocale(helpers, first.amount || 0, symbol, lang);
     }
     if (payerEl) {
       payerEl.classList.remove("is-hidden");
-      payerEl.textContent = "PAGÓ " + (first.payer_name || "PARTICIPANTE");
+      payerEl.textContent = dict.paidByPrefix + (first.payer_name || dict.participantFallback.toUpperCase());
     }
     if (catEl) {
       catEl.classList.remove("is-hidden");
-      catEl.textContent = first.category || "OTRO";
+      catEl.textContent = first.category || dict.categoryFallbackUpper;
     }
     if (splitEl) {
       if (Array.isArray(first.participants) && first.participants.length >= 2) {
-        splitEl.textContent =
-          "Repartido entre " + helpers.joinParticipants(first.participants) + ".";
+        var splitPrefix =
+          first.participants.length === 2 ? dict.splitBetweenPrefix : dict.splitAmongPrefix;
+        splitEl.textContent = splitPrefix + helpers.joinParticipants(first.participants, lang) + ".";
       } else if (isSolo) {
-        splitEl.textContent = "Tu primer apunte registrado en este periodo.";
+        splitEl.textContent = dict.firstSoloFootnote;
       } else {
-        splitEl.textContent = "Un ticket inaugural que dio el pistoletazo de salida.";
+        splitEl.textContent = dict.firstGroupFootnote;
       }
     }
   }
@@ -513,11 +891,12 @@
     var slideEl = ctx.slides[1];
     var gsapLib = ctx.gsap;
     var DrawSVG = ctx.plugins.DrawSVGPlugin;
+    var dict = getCopy(ctx);
     var typedEl = document.getElementById("s-first-typed");
     var cursorEl = document.getElementById("s-first-cursor");
     var text =
       (ctx.firstExpense && ctx.firstExpense.description) ||
-      (ctx.firstExpense ? "Primer gasto del periodo" : "Sin registro inaugural");
+      (ctx.firstExpense ? dict.firstDefaultDesc : dict.firstEmptyDesc);
 
     if (!slideEl) {
       return;
@@ -657,13 +1036,17 @@
   function renderSlide2Totals(ctx) {
     var totals = ctx.totals;
     var helpers = ctx.helpers;
+    var lang = getLang(ctx);
+    var dict = COPY[lang];
+    var symbol = ctx.meta.currency_symbol || "€";
+    var isSolo = Array.isArray(ctx.meta.participants) && ctx.meta.participants.length <= 1;
     var kickerEl = document.getElementById("s2-kicker");
     var leadEl = document.getElementById("s2-lead");
     var counterEl = document.getElementById("s2-counter");
     var countEl = document.getElementById("s2-count");
     var avgEl = document.getElementById("s2-avg");
     var funPillEl = document.getElementById("s2-fun-pill");
-    var copy = getParticipantCopy(ctx.meta);
+    var copy = getParticipantCopy(ctx.meta, lang);
 
     if (kickerEl) {
       kickerEl.textContent = copy.s2Kicker;
@@ -673,27 +1056,29 @@
     }
     if (counterEl) {
       counterEl.textContent =
-        totals.total_spent_formatted || helpers.formatCurrency(totals.total_spent || 0);
+        totals.total_spent_formatted ||
+        formatCurrencyLocale(helpers, totals.total_spent || 0, symbol, lang);
     }
     if (countEl) {
-      countEl.textContent = helpers.formatSpanishNumber(totals.expense_count || 0, 0);
+      countEl.textContent = formatNumberLocale(helpers, totals.expense_count || 0, 0, lang);
     }
     if (avgEl) {
       avgEl.textContent =
-        totals.average_ticket_formatted || helpers.formatCurrency(totals.average_ticket || 0);
+        totals.average_ticket_formatted ||
+        formatCurrencyLocale(helpers, totals.average_ticket || 0, symbol, lang);
     }
     if (funPillEl) {
       funPillEl.innerHTML = "";
       var fun = totals.fun_comparison;
       if (fun && fun.label) {
-        funPillEl.appendChild(document.createTextNode("Con esto daba para unos "));
+        funPillEl.appendChild(document.createTextNode(dict.funPrefix));
         var strong = document.createElement("strong");
         strong.className = "tabular-nums";
-        strong.textContent = helpers.formatSpanishNumber(fun.count || 0, 0) + " " + fun.label;
+        strong.textContent = formatNumberLocale(helpers, fun.count || 0, 0, lang) + " " + fun.label;
         funPillEl.appendChild(strong);
         funPillEl.appendChild(document.createTextNode("."));
       } else {
-        funPillEl.textContent = "Cada euro cuenta una historia compartida.";
+        funPillEl.textContent = isSolo ? dict.funEmptySolo : dict.funEmptyGroup;
       }
     }
   }
@@ -704,6 +1089,7 @@
     var DrawSVG = ctx.plugins.DrawSVGPlugin;
     var helpers = ctx.helpers;
     var totals = ctx.totals;
+    var lang = getLang(ctx);
     if (!slideEl || !gsapLib) {
       return;
     }
@@ -732,17 +1118,19 @@
     gsapLib.set(ledgerCells, { clearProps: "all" });
 
     var targetTotal = Number(totals.total_spent || 0);
-    var finalTotalFormatted = totals.total_spent_formatted || helpers.formatCurrency(targetTotal);
+    var finalTotalFormatted =
+      totals.total_spent_formatted || formatCurrencyLocale(helpers, targetTotal, symbol, lang);
     var targetCount = Number(totals.expense_count || 0);
     var targetAvg = Number(totals.average_ticket || 0);
-    var finalAvgFormatted = totals.average_ticket_formatted || helpers.formatCurrency(targetAvg);
+    var finalAvgFormatted =
+      totals.average_ticket_formatted || formatCurrencyLocale(helpers, targetAvg, symbol, lang);
 
     if (helpers.isReducedMotion()) {
       if (counterEl) {
         counterEl.textContent = finalTotalFormatted;
       }
       if (countEl) {
-        countEl.textContent = helpers.formatSpanishNumber(targetCount, 0);
+        countEl.textContent = formatNumberLocale(helpers, targetCount, 0, lang);
       }
       if (avgEl) {
         avgEl.textContent = finalAvgFormatted;
@@ -751,13 +1139,13 @@
     }
 
     if (counterEl) {
-      counterEl.textContent = helpers.formatCurrency(0, symbol);
+      counterEl.textContent = formatCurrencyLocale(helpers, 0, symbol, lang);
     }
     if (countEl) {
       countEl.textContent = "0";
     }
     if (avgEl) {
-      avgEl.textContent = helpers.formatCurrency(0, symbol);
+      avgEl.textContent = formatCurrencyLocale(helpers, 0, symbol, lang);
     }
 
     var tl = gsapLib.timeline();
@@ -838,7 +1226,7 @@
           duration: 1.05,
           ease: ctx.eases.editorial,
           onUpdate: function () {
-            counterEl.textContent = helpers.formatCurrency(totalProxy.val, symbol);
+            counterEl.textContent = formatCurrencyLocale(helpers, totalProxy.val, symbol, lang);
           },
           onComplete: function () {
             counterEl.textContent = finalTotalFormatted;
@@ -895,10 +1283,10 @@
           duration: 0.72,
           ease: ctx.eases.editorial,
           onUpdate: function () {
-            countEl.textContent = helpers.formatSpanishNumber(Math.round(countProxy.val), 0);
+            countEl.textContent = formatNumberLocale(helpers, Math.round(countProxy.val), 0, lang);
           },
           onComplete: function () {
-            countEl.textContent = helpers.formatSpanishNumber(targetCount, 0);
+            countEl.textContent = formatNumberLocale(helpers, targetCount, 0, lang);
           }
         },
         0.48
@@ -914,7 +1302,7 @@
           duration: 0.8,
           ease: ctx.eases.editorial,
           onUpdate: function () {
-            avgEl.textContent = helpers.formatCurrency(avgProxy.val, symbol);
+            avgEl.textContent = formatCurrencyLocale(helpers, avgProxy.val, symbol, lang);
           },
           onComplete: function () {
             avgEl.textContent = finalAvgFormatted;
@@ -946,6 +1334,7 @@
 
     var helpers = ctx.helpers;
     var totals = ctx.totals;
+    var lang = getLang(ctx);
     var counterEl = document.getElementById("s2-counter");
     var countEl = document.getElementById("s2-count");
     var avgEl = document.getElementById("s2-avg");
@@ -953,14 +1342,15 @@
 
     if (counterEl) {
       var targetTotal = Number(totals.total_spent || 0);
-      var finalTotalFormatted = totals.total_spent_formatted || helpers.formatCurrency(targetTotal);
+      var finalTotalFormatted =
+        totals.total_spent_formatted || formatCurrencyLocale(helpers, targetTotal, symbol, lang);
       ctx.player.animateValue({
         from: 0,
         to: targetTotal,
         durationMs: 1050,
         delayMs: 140,
         onUpdate: function (val) {
-          counterEl.textContent = helpers.formatCurrency(val, symbol);
+          counterEl.textContent = formatCurrencyLocale(helpers, val, symbol, lang);
         },
         onDone: function () {
           counterEl.textContent = finalTotalFormatted;
@@ -980,24 +1370,25 @@
         durationMs: 700,
         delayMs: 320,
         onUpdate: function (val) {
-          countEl.textContent = helpers.formatSpanishNumber(Math.round(val), 0);
+          countEl.textContent = formatNumberLocale(helpers, Math.round(val), 0, lang);
         },
         onDone: function () {
-          countEl.textContent = helpers.formatSpanishNumber(targetCount, 0);
+          countEl.textContent = formatNumberLocale(helpers, targetCount, 0, lang);
         }
       });
     }
 
     if (avgEl) {
       var targetAvg = Number(totals.average_ticket || 0);
-      var finalAvgFormatted = totals.average_ticket_formatted || helpers.formatCurrency(targetAvg);
+      var finalAvgFormatted =
+        totals.average_ticket_formatted || formatCurrencyLocale(helpers, targetAvg, symbol, lang);
       ctx.player.animateValue({
         from: 0,
         to: targetAvg,
         durationMs: 800,
         delayMs: 420,
         onUpdate: function (val) {
-          avgEl.textContent = helpers.formatCurrency(val, symbol);
+          avgEl.textContent = formatCurrencyLocale(helpers, val, symbol, lang);
         },
         onDone: function () {
           avgEl.textContent = finalAvgFormatted;
@@ -1014,6 +1405,10 @@
     var rivalry = ctx.rivalry;
     var balances = ctx.balances;
     var helpers = ctx.helpers;
+    var lang = getLang(ctx);
+    var dict = COPY[lang];
+    var symbol = ctx.meta.currency_symbol || "€";
+    var zeroFormatted = formatCurrencyLocale(helpers, 0, symbol, lang);
     var payersHost = document.getElementById("s3-payers");
     var taglineEl = document.getElementById("s3-tagline");
     if (!payersHost) {
@@ -1048,7 +1443,7 @@
 
       var nameEl = document.createElement("span");
       nameEl.className = "payer-name";
-      nameEl.textContent = payer.name || "Participante";
+      nameEl.textContent = payer.name || dict.participantFallback;
       nameGroup.appendChild(nameEl);
 
       var badges = document.createElement("div");
@@ -1066,13 +1461,13 @@
       if (isTopAmount) {
         var bAmt = document.createElement("span");
         bAmt.className = "payer-stamp stamp-amount";
-        bAmt.textContent = "Mayor importe";
+        bAmt.textContent = dict.badgeTopAmount;
         badges.appendChild(bAmt);
       }
       if (isTopCount) {
         var bCnt = document.createElement("span");
         bCnt.className = "payer-stamp stamp-count";
-        bCnt.textContent = "Más veces";
+        bCnt.textContent = dict.badgeTopCount;
         badges.appendChild(bCnt);
       }
       nameGroup.appendChild(badges);
@@ -1080,8 +1475,8 @@
       var heroPct = document.createElement("span");
       heroPct.className = "payer-hero-pct tabular-nums js-payer-hero-pct";
       heroPct.setAttribute("data-target-pct", String(Number(payer.total_pct || 0)));
-      heroPct.setAttribute("data-final-text", helpers.formatPct(payer.total_pct));
-      heroPct.textContent = helpers.formatPct(payer.total_pct);
+      heroPct.setAttribute("data-final-text", formatPctLocale(helpers, payer.total_pct, lang));
+      heroPct.textContent = formatPctLocale(helpers, payer.total_pct, lang);
 
       top.appendChild(nameGroup);
       top.appendChild(heroPct);
@@ -1093,12 +1488,12 @@
       var amtHead = document.createElement("div");
       amtHead.className = "payer-metric-head";
       var amtLabel = document.createElement("span");
-      amtLabel.textContent = "Total adelantado";
+      amtLabel.textContent = dict.metricTotalPaid;
       var amtStrong = document.createElement("strong");
       amtStrong.className = "tabular-nums js-payer-amount";
       amtStrong.setAttribute("data-target-total", String(Number(payer.total || 0)));
-      amtStrong.setAttribute("data-final-text", payer.total_formatted || "0,00 €");
-      amtStrong.textContent = payer.total_formatted || "0,00 €";
+      amtStrong.setAttribute("data-final-text", payer.total_formatted || zeroFormatted);
+      amtStrong.textContent = payer.total_formatted || zeroFormatted;
       amtHead.appendChild(amtLabel);
       amtHead.appendChild(amtStrong);
 
@@ -1124,12 +1519,12 @@
       var cntHead = document.createElement("div");
       cntHead.className = "payer-metric-head";
       var cntLabel = document.createElement("span");
-      cntLabel.textContent = "Veces que pagó";
+      cntLabel.textContent = dict.metricTimesPaid;
       var cntStrong = document.createElement("strong");
       cntStrong.className = "tabular-nums js-payer-count";
       var countNum = Number(payer.count || 0);
       var countFinalText =
-        countNum + (countNum === 1 ? " vez" : " veces") + " · " + helpers.formatPct(payer.count_pct);
+        formatTimesCount(countNum, dict) + " · " + formatPctLocale(helpers, payer.count_pct, lang);
       cntStrong.setAttribute("data-target-count", String(countNum));
       cntStrong.setAttribute("data-target-pct", String(Number(payer.count_pct || 0)));
       cntStrong.setAttribute("data-final-text", countFinalText);
@@ -1156,7 +1551,7 @@
       var avgLine = document.createElement("div");
       avgLine.className = "payer-avg tabular-nums";
       var avgSpan = document.createElement("span");
-      avgSpan.textContent = "TICKET MEDIO: " + (payer.avg_ticket_formatted || "0,00 €");
+      avgSpan.textContent = dict.avgReceiptPrefix + (payer.avg_ticket_formatted || zeroFormatted);
       avgLine.appendChild(avgSpan);
 
       var pBal = payer.id ? balanceById[payer.id] : null;
@@ -1166,7 +1561,7 @@
         balSpan.className =
           "payer-balance-chip" +
           (netNum > 0 ? " is-positive" : netNum < 0 ? " is-negative" : "");
-        balSpan.textContent = "BALANCE: " + (pBal.net_balance_formatted || "0,00 €");
+        balSpan.textContent = dict.balancePrefix + (pBal.net_balance_formatted || zeroFormatted);
         avgLine.appendChild(balSpan);
       }
 
@@ -1175,12 +1570,14 @@
     });
 
     if (taglineEl) {
-      taglineEl.textContent = rivalry.tagline || "Un equipo financiero casi sincronizado.";
+      taglineEl.textContent = rivalry.tagline || dict.rivalryTaglineFallback;
     }
   }
 
   function revealSlide3Results(ctx, instant) {
     var helpers = ctx.helpers;
+    var lang = getLang(ctx);
+    var dict = COPY[lang];
     var suspenseEl = document.getElementById("s3-suspense");
     var revealEl = document.getElementById("s3-reveal");
     if (!suspenseEl || !revealEl) {
@@ -1246,7 +1643,7 @@
         durationMs: 650,
         delayMs: 60 + idx * 140,
         onUpdate: function (val) {
-          el.textContent = helpers.formatPct(val);
+          el.textContent = formatPctLocale(helpers, val, lang);
         },
         onDone: function () {
           el.textContent = finalText;
@@ -1263,7 +1660,7 @@
         durationMs: 650,
         delayMs: 80 + idx * 140,
         onUpdate: function (val) {
-          el.textContent = helpers.formatCurrency(val, symbol);
+          el.textContent = formatCurrencyLocale(helpers, val, symbol, lang);
         },
         onDone: function () {
           el.textContent = finalText;
@@ -1283,10 +1680,9 @@
         onUpdate: function (ratio) {
           var currentCount = Math.round(targetCount * ratio);
           el.textContent =
-            currentCount +
-            (currentCount === 1 ? " vez" : " veces") +
+            formatTimesCount(currentCount, dict) +
             " · " +
-            helpers.formatPct(targetPct * ratio);
+            formatPctLocale(helpers, targetPct * ratio, lang);
         },
         onDone: function () {
           el.textContent = finalText;
@@ -1300,6 +1696,8 @@
     var gsapLib = ctx.gsap;
     var DrawSVG = ctx.plugins.DrawSVGPlugin;
     var helpers = ctx.helpers;
+    var lang = getLang(ctx);
+    var dict = COPY[lang];
     var suspenseEl = document.getElementById("s3-suspense");
     var revealEl = document.getElementById("s3-reveal");
     if (!slideEl || !suspenseEl || !revealEl || !gsapLib) {
@@ -1349,13 +1747,13 @@
         cntFill.style.width = "0%";
       }
       if (pctEl) {
-        pctEl.textContent = helpers.formatPct(0);
+        pctEl.textContent = formatPctLocale(helpers, 0, lang);
       }
       if (amtEl) {
-        amtEl.textContent = helpers.formatCurrency(0, symbol);
+        amtEl.textContent = formatCurrencyLocale(helpers, 0, symbol, lang);
       }
       if (cntEl) {
-        cntEl.textContent = "0 veces · 0%";
+        cntEl.textContent = formatTimesCount(0, dict) + " · " + formatPctLocale(helpers, 0, lang);
       }
     });
 
@@ -1539,7 +1937,8 @@
 
       if (pctEl) {
         var targetPct = Number(pctEl.getAttribute("data-target-pct") || 0);
-        var finalPctText = pctEl.getAttribute("data-final-text") || helpers.formatPct(targetPct);
+        var finalPctText =
+          pctEl.getAttribute("data-final-text") || formatPctLocale(helpers, targetPct, lang);
         var pctProxy = { val: 0 };
         tl.to(
           pctProxy,
@@ -1548,7 +1947,7 @@
             duration: 0.74,
             ease: ctx.eases.editorial,
             onUpdate: function () {
-              pctEl.textContent = helpers.formatPct(pctProxy.val);
+              pctEl.textContent = formatPctLocale(helpers, pctProxy.val, lang);
             },
             onComplete: function () {
               pctEl.textContent = finalPctText;
@@ -1575,7 +1974,8 @@
       if (amtEl) {
         var targetTotal = Number(amtEl.getAttribute("data-target-total") || 0);
         var finalAmtText =
-          amtEl.getAttribute("data-final-text") || helpers.formatCurrency(targetTotal, symbol);
+          amtEl.getAttribute("data-final-text") ||
+          formatCurrencyLocale(helpers, targetTotal, symbol, lang);
         var amtProxy = { val: 0 };
         tl.to(
           amtProxy,
@@ -1584,7 +1984,7 @@
             duration: 0.74,
             ease: ctx.eases.editorial,
             onUpdate: function () {
-              amtEl.textContent = helpers.formatCurrency(amtProxy.val, symbol);
+              amtEl.textContent = formatCurrencyLocale(helpers, amtProxy.val, symbol, lang);
             },
             onComplete: function () {
               amtEl.textContent = finalAmtText;
@@ -1608,10 +2008,9 @@
             onUpdate: function () {
               var currentCount = Math.round(targetCount * cntProxy.ratio);
               cntEl.textContent =
-                currentCount +
-                (currentCount === 1 ? " vez" : " veces") +
+                formatTimesCount(currentCount, dict) +
                 " · " +
-                helpers.formatPct(targetCountPct * cntProxy.ratio);
+                formatPctLocale(helpers, targetCountPct * cntProxy.ratio, lang);
             },
             onComplete: function () {
               cntEl.textContent = finalCntText;
@@ -1687,6 +2086,10 @@
      ------------------------------------------------------------------------ */
 
   function renderSlide4Epic(ctx) {
+    var lang = getLang(ctx);
+    var dict = COPY[lang];
+    var symbol = (ctx.meta && ctx.meta.currency_symbol) || "€";
+    var zeroFormatted = formatCurrencyLocale(ctx.helpers, 0, symbol, lang);
     var suspenseCopyEl = document.getElementById("s4-suspense-copy");
     var heroHost = document.getElementById("s4-hero-card");
     var runnersHost = document.getElementById("s4-runners");
@@ -1694,8 +2097,8 @@
 
     if (suspenseCopyEl) {
       suspenseCopyEl.textContent = ctx.meta.is_all_time
-        ? "¿Dónde voló la cartera en todo este tiempo?"
-        : "¿Dónde voló la cartera este año?";
+        ? dict.epicSuspenseAll
+        : dict.epicSuspenseYear;
     }
 
     if (heroHost) {
@@ -1707,7 +2110,7 @@
 
         var rankSpan = document.createElement("span");
         rankSpan.className = "epic-hero-rank";
-        rankSpan.textContent = "TICKET #01";
+        rankSpan.textContent = dict.epicRankOne;
 
         var dateSpan = document.createElement("span");
         dateSpan.textContent = (winner.date_formatted || winner.date || "").toUpperCase();
@@ -1718,16 +2121,16 @@
         var amtEl = document.createElement("div");
         amtEl.className = "epic-hero-amount tabular-nums js-epic-winner-amount";
         amtEl.setAttribute("data-target-amount", String(Number(winner.amount || 0)));
-        amtEl.setAttribute("data-final-text", winner.amount_formatted || "0,00 €");
-        amtEl.textContent = winner.amount_formatted || "0,00 €";
+        amtEl.setAttribute("data-final-text", winner.amount_formatted || zeroFormatted);
+        amtEl.textContent = winner.amount_formatted || zeroFormatted;
 
         var descEl = document.createElement("div");
         descEl.className = "epic-hero-desc";
-        descEl.textContent = winner.description || "Gasto destacado";
+        descEl.textContent = winner.description || dict.epicDefaultDesc;
 
         var metaEl = document.createElement("div");
         metaEl.className = "epic-hero-meta";
-        metaEl.textContent = "PAGÓ " + (winner.payer_name || "PARTICIPANTE");
+        metaEl.textContent = dict.paidByPrefix + (winner.payer_name || dict.participantFallback.toUpperCase());
 
         heroHost.appendChild(topRow);
         heroHost.appendChild(amtEl);
@@ -1756,7 +2159,7 @@
 
         var desc = document.createElement("span");
         desc.className = "runner-desc";
-        desc.textContent = item.description || "Gasto";
+        desc.textContent = item.description || dict.epicRunnerDescFallback;
 
         var mLine = document.createElement("span");
         mLine.className = "runner-meta";
@@ -1769,7 +2172,7 @@
 
         var amt = document.createElement("span");
         amt.className = "runner-amount tabular-nums";
-        amt.textContent = item.amount_formatted || "0,00 €";
+        amt.textContent = item.amount_formatted || zeroFormatted;
 
         li.appendChild(left);
         li.appendChild(amt);
@@ -1780,6 +2183,7 @@
 
   function revealSlide4Epic(ctx, instant) {
     var helpers = ctx.helpers;
+    var lang = getLang(ctx);
     var suspenseEl = document.getElementById("s4-suspense");
     var revealEl = document.getElementById("s4-reveal");
     if (!suspenseEl || !revealEl) {
@@ -1818,7 +2222,7 @@
       durationMs: 680,
       delayMs: 120,
       onUpdate: function (val) {
-        winnerAmountEl.textContent = helpers.formatCurrency(val, symbol);
+        winnerAmountEl.textContent = formatCurrencyLocale(helpers, val, symbol, lang);
       },
       onDone: function () {
         winnerAmountEl.textContent = finalText;
@@ -1831,6 +2235,7 @@
     var slideEl = ctx.slides[4];
     var gsapLib = ctx.gsap;
     var helpers = ctx.helpers;
+    var lang = getLang(ctx);
     var suspenseEl = document.getElementById("s4-suspense");
     var revealEl = document.getElementById("s4-reveal");
     if (!slideEl || !suspenseEl || !revealEl || !gsapLib) {
@@ -1869,7 +2274,7 @@
     revealEl.setAttribute("aria-hidden", "true");
 
     if (winnerAmountEl) {
-      winnerAmountEl.textContent = helpers.formatCurrency(0, symbol);
+      winnerAmountEl.textContent = formatCurrencyLocale(helpers, 0, symbol, lang);
     }
 
     if (ctx && ctx.audio) {
@@ -2001,7 +2406,8 @@
     if (winnerAmountEl) {
       var targetAmt = Number(winnerAmountEl.getAttribute("data-target-amount") || 0);
       var finalAmtText =
-        winnerAmountEl.getAttribute("data-final-text") || helpers.formatCurrency(targetAmt, symbol);
+        winnerAmountEl.getAttribute("data-final-text") ||
+        formatCurrencyLocale(helpers, targetAmt, symbol, lang);
       if (isFinite(targetAmt) && targetAmt > 0) {
         var amtProxy = { val: 0 };
         tl.to(
@@ -2011,7 +2417,7 @@
             duration: 0.78,
             ease: ctx.eases.editorial,
             onUpdate: function () {
-              winnerAmountEl.textContent = helpers.formatCurrency(amtProxy.val, symbol);
+              winnerAmountEl.textContent = formatCurrencyLocale(helpers, amtProxy.val, symbol, lang);
             },
             onComplete: function () {
               winnerAmountEl.textContent = finalAmtText;
@@ -2105,16 +2511,19 @@
   function renderSlide5Micro(ctx) {
     var smallestExpense = ctx.smallestExpense;
     var helpers = ctx.helpers;
+    var lang = getLang(ctx);
+    var dict = COPY[lang];
+    var symbol = (ctx.meta && ctx.meta.currency_symbol) || "€";
     var amountEl = document.getElementById("s5-micro-amount");
     var descEl = document.getElementById("s5-micro-desc");
     var metaEl = document.getElementById("s5-micro-meta");
 
     if (!smallestExpense) {
       if (amountEl) {
-        amountEl.textContent = "0,00 €";
+        amountEl.textContent = formatCurrencyLocale(helpers, 0, symbol, lang);
       }
       if (descEl) {
-        descEl.textContent = "Sin micro-gastos";
+        descEl.textContent = dict.microEmpty;
       }
       if (metaEl) {
         metaEl.textContent = "";
@@ -2124,15 +2533,17 @@
 
     if (amountEl) {
       amountEl.textContent =
-        smallestExpense.amount_formatted || helpers.formatCurrency(smallestExpense.amount || 0);
+        smallestExpense.amount_formatted ||
+        formatCurrencyLocale(helpers, smallestExpense.amount || 0, symbol, lang);
     }
     if (descEl) {
-      descEl.textContent = "«" + (smallestExpense.description || "Gasto mínimo") + "»";
+      descEl.textContent =
+        dict.quoteOpen + (smallestExpense.description || dict.microDefaultDesc) + dict.quoteClose;
     }
     if (metaEl) {
       var parts = [];
       if (smallestExpense.payer_name) {
-        parts.push("PAGÓ " + smallestExpense.payer_name);
+        parts.push(dict.paidByPrefix + smallestExpense.payer_name);
       }
       if (smallestExpense.date_formatted || smallestExpense.date) {
         parts.push(smallestExpense.date_formatted || smallestExpense.date);
@@ -2277,8 +2688,18 @@
 
   function renderSlide6Categories(ctx, baseDelayMs) {
     var categories = ctx.categories;
+    var lang = getLang(ctx);
+    var dict = COPY[lang];
+    var meta = ctx.meta || {};
+    var isSolo = Array.isArray(meta.participants) && meta.participants.length <= 1;
+    var symbol = meta.currency_symbol || "€";
+    var zeroFormatted = formatCurrencyLocale(ctx.helpers, 0, symbol, lang);
+    var headingEl = document.getElementById("s6-heading");
     var listEl = document.getElementById("s6-list");
     var footEl = document.getElementById("s6-footnote");
+    if (headingEl) {
+      headingEl.textContent = isSolo ? dict.classicsHeadingSolo : dict.classicsHeadingGroup;
+    }
     if (!listEl) {
       return;
     }
@@ -2291,7 +2712,7 @@
     if (top5.length === 0) {
       var emptyLi = document.createElement("li");
       emptyLi.className = "zine-row";
-      emptyLi.textContent = "No hay categorías registradas en este periodo.";
+      emptyLi.textContent = dict.classicsEmpty;
       listEl.appendChild(emptyLi);
       if (footEl) {
         footEl.textContent = "";
@@ -2314,11 +2735,11 @@
 
       var label = document.createElement("span");
       label.className = "zine-label";
-      label.textContent = item.display_label || item.key || "Categoría";
+      label.textContent = item.display_label || item.key || dict.categoryLabelFallback;
 
       var stat = document.createElement("span");
       stat.className = "zine-stat tabular-nums";
-      stat.textContent = (item.count || 0) + "× · " + (item.total_formatted || "0,00 €");
+      stat.textContent = (item.count || 0) + "× · " + (item.total_formatted || zeroFormatted);
 
       cutout.appendChild(label);
       cutout.appendChild(stat);
@@ -2330,15 +2751,19 @@
 
     if (footEl && top5.length > 0) {
       var lead = top5[0];
+      var expWord =
+        lead.count === 1 ? dict.classicsExpenseSingular : dict.classicsExpensePlural;
       footEl.textContent =
-        "«" +
+        dict.quoteOpen +
         lead.display_label +
-        "» gana por goleada con " +
+        dict.quoteClose +
+        dict.classicsFootVerb +
         lead.count +
-        (lead.count === 1 ? " gasto registrado" : " gastos registrados") +
+        " " +
+        expWord +
         " (" +
         lead.total_formatted +
-        " en total).";
+        dict.classicsTotalSuffix;
     }
   }
 
@@ -2451,6 +2876,8 @@
     var meta = ctx.meta;
     var helpers = ctx.helpers;
     var gsapLib = ctx.gsap;
+    var lang = getLang(ctx);
+    var dict = COPY[lang];
 
     var kickerEl = document.getElementById("s7-kicker");
     var headingEl = document.getElementById("s7-heading");
@@ -2475,7 +2902,7 @@
       Boolean(monthly.is_multi_year) || distinctYears.length > 1 || months.length > 12;
 
     if (kickerEl) {
-      kickerEl.textContent = meta.is_all_time ? "08 / RITMO HISTÓRICO" : "08 / RITMO DEL AÑO";
+      kickerEl.textContent = meta.is_all_time ? dict.rhythmKickerAll : dict.rhythmKickerYear;
     }
 
     var peakLabel = formatMonthLabel(peakMonth, isMultiYear);
@@ -2487,21 +2914,21 @@
         accent.className = "heading-vermilion";
         accent.textContent = peakLabel;
         headingEl.appendChild(accent);
-        headingEl.appendChild(document.createTextNode(" fue imparable"));
+        headingEl.appendChild(document.createTextNode(dict.rhythmPeakSuffix));
       } else {
-        headingEl.textContent = meta.is_all_time ? "Mes a mes" : "Ritmo del año";
+        headingEl.textContent = meta.is_all_time ? dict.rhythmHeadingAll : dict.rhythmHeadingYear;
       }
     }
 
     if (tooltipEl && peakMonth) {
       tooltipEl.textContent =
-        "RÉCORD: " +
+        dict.rhythmTooltipRecordPrefix +
         peakLabel.toUpperCase() +
         " · " +
         peakMonth.total_formatted +
         " (" +
-        peakMonth.count +
-        (peakMonth.count === 1 ? " GASTO)" : " GASTOS)");
+        formatExpenseCount(peakMonth.count, dict) +
+        ")";
     }
 
     /* Interactive editorial SVG bar chart (12-month single-year or YYYY-MM multi-year) */
@@ -2530,7 +2957,7 @@
         maxTotal = 1;
       }
 
-      var svgAriaLabel = "Gráfico mensual de gastos de enero a diciembre";
+      var svgAriaLabel = dict.rhythmChartAriaDefault;
       if (
         isMultiYear ||
         months.length !== 12 ||
@@ -2538,12 +2965,12 @@
         Number(months[months.length - 1].month) !== 12
       ) {
         if (months.length === 1) {
-          svgAriaLabel = "Gráfico mensual de gastos de " + formatMonthLabel(months[0], isMultiYear);
+          svgAriaLabel = dict.rhythmChartAriaSingle + formatMonthLabel(months[0], isMultiYear);
         } else {
           svgAriaLabel =
-            "Gráfico mensual de gastos de " +
+            dict.rhythmChartAriaFrom +
             formatMonthLabel(months[0], isMultiYear) +
-            " a " +
+            dict.rhythmChartAriaTo +
             formatMonthLabel(months[months.length - 1], isMultiYear);
         }
       }
@@ -2759,8 +3186,7 @@
               ": " +
               m.total_formatted +
               " · " +
-              m.count +
-              (m.count === 1 ? " GASTO" : " GASTOS");
+              formatExpenseCount(m.count, dict);
             if (gsapLib && !helpers.isReducedMotion()) {
               gsapLib.killTweensOf(tooltipEl);
               gsapLib.fromTo(
@@ -2805,19 +3231,19 @@
 
       var sTag = document.createElement("span");
       sTag.className = "rhythm-cell-tag";
-      sTag.textContent = "RACHA RÉCORD";
+      sTag.textContent = dict.rhythmStreakTag;
 
       var sBig = document.createElement("strong");
       sBig.id = "s7-streak-days";
       sBig.className = "rhythm-cell-big is-accent tabular-nums";
       sBig.setAttribute("data-target-days", String(days));
-      sBig.textContent = days + (days === 1 ? " día" : " días");
+      sBig.textContent = formatDaysCount(days, dict);
 
       var sSub = document.createElement("span");
       sSub.className = "rhythm-cell-sub";
       var sc = streak && streak.expense_count ? streak.expense_count : 0;
       var rangeTxt = streak && streak.range_formatted ? streak.range_formatted + " · " : "";
-      sSub.textContent = rangeTxt + sc + (sc === 1 ? " gasto seguido" : " gastos seguidos");
+      sSub.textContent = rangeTxt + formatStreakExpenses(sc, dict);
 
       streakCell.appendChild(sTag);
       streakCell.appendChild(sBig);
@@ -2832,7 +3258,7 @@
 
       var wTag = document.createElement("span");
       wTag.className = "rhythm-cell-tag";
-      wTag.textContent = "DÍA ESTRELLA";
+      wTag.textContent = dict.rhythmWeekdayTag;
 
       var wBig = document.createElement("strong");
       wBig.className = "rhythm-cell-big";
@@ -2859,7 +3285,7 @@
         var mSvg = helpers.createSvgElement("svg", {
           viewBox: "0 0 " + mw + " " + mh,
           role: "img",
-          "aria-label": "Gasto por día de la semana"
+          "aria-label": dict.rhythmWeekdayAria
         });
 
         var wSlot = mw / weekdays.length;
@@ -2908,23 +3334,21 @@
       var qActive = monthly.quietest_active_month || null;
       if (months.length === 1 && peakMonth) {
         quietNoteEl.textContent =
-          "Todos los gastos del periodo se concentraron en " +
-          formatMonthLabel(peakMonth, isMultiYear) +
-          ".";
+          dict.rhythmSingleMonthPrefix + formatMonthLabel(peakMonth, isMultiYear) + ".";
       } else if (quietMonth && Number(quietMonth.count || 0) === 0 && qActive) {
         quietNoteEl.textContent =
-          "Mes más tranquilo: " +
+          dict.rhythmQuietZeroPrefix +
           formatMonthLabel(quietMonth, isMultiYear) +
-          " (sin gastos) · Con movimiento, el más zen fue " +
+          dict.rhythmQuietZeroMid +
           formatMonthLabel(qActive, isMultiYear) +
           " (" +
           qActive.total_formatted +
           ").";
       } else if (quietMonth) {
         quietNoteEl.textContent =
-          "Mes más zen del periodo: " +
+          dict.rhythmQuietStdPrefix +
           formatMonthLabel(quietMonth, isMultiYear) +
-          " con solo " +
+          dict.rhythmQuietStdMid +
           quietMonth.total_formatted +
           ".";
       }
@@ -2935,6 +3359,7 @@
     var slideEl = ctx.slides[7];
     var gsapLib = ctx.gsap;
     var DrawSVG = ctx.plugins.DrawSVGPlugin;
+    var dict = getCopy(ctx);
     if (!slideEl || !gsapLib) {
       return;
     }
@@ -2963,13 +3388,13 @@
 
     if (ctx.helpers.isReducedMotion()) {
       if (streakEl) {
-        streakEl.textContent = targetDays + (targetDays === 1 ? " día" : " días");
+        streakEl.textContent = formatDaysCount(targetDays, dict);
       }
       return;
     }
 
     if (streakEl && targetDays > 0) {
-      streakEl.textContent = "0 días";
+      streakEl.textContent = formatDaysCount(0, dict);
     }
 
     var tl = gsapLib.timeline();
@@ -3070,10 +3495,10 @@
           ease: ctx.eases.editorial,
           onUpdate: function () {
             var cur = Math.round(streakProxy.val);
-            streakEl.textContent = cur + (cur === 1 ? " día" : " días");
+            streakEl.textContent = formatDaysCount(cur, dict);
           },
           onComplete: function () {
-            streakEl.textContent = targetDays + (targetDays === 1 ? " día" : " días");
+            streakEl.textContent = formatDaysCount(targetDays, dict);
           }
         },
         0.54
@@ -3108,6 +3533,8 @@
   function renderSlideCalendar(ctx) {
     var cal = ctx.calendar || null;
     var meta = ctx.meta || {};
+    var lang = getLang(ctx);
+    var dict = COPY[lang];
     var isSolo = Array.isArray(meta.participants) && meta.participants.length <= 1;
     var headingEl = document.getElementById("s-cal-heading");
     var activeDaysEl = document.getElementById("s-cal-active-days");
@@ -3116,7 +3543,7 @@
     var readoutEl = document.getElementById("s-cal-readout");
 
     if (headingEl) {
-      headingEl.textContent = isSolo ? "Tu mapa de actividad" : "Vuestro mapa de actividad";
+      headingEl.textContent = isSolo ? dict.calHeadingSolo : dict.calHeadingGroup;
     }
 
     if (!cal) {
@@ -3130,7 +3557,7 @@
         mountEl.innerHTML = "";
         var emptyNote = document.createElement("p");
         emptyNote.className = "cal-empty-note";
-        emptyNote.textContent = "Sin días registrados para mostrar el calendario.";
+        emptyNote.textContent = dict.calEmpty;
         mountEl.appendChild(emptyNote);
       }
       if (readoutEl) {
@@ -3145,7 +3572,7 @@
       activeDaysEl.setAttribute("data-count-format", "number");
       activeDaysEl.setAttribute("data-count-duration", "820");
       activeDaysEl.setAttribute("data-count-delay", "180");
-      activeDaysEl.textContent = ctx.helpers.formatSpanishNumber(activeVal, 0);
+      activeDaysEl.textContent = formatNumberLocale(ctx.helpers, activeVal, 0, lang);
     }
 
     if (streakDaysEl) {
@@ -3154,19 +3581,19 @@
       streakDaysEl.setAttribute("data-count-format", "number");
       streakDaysEl.setAttribute("data-count-duration", "820");
       streakDaysEl.setAttribute("data-count-delay", "260");
-      streakDaysEl.textContent = ctx.helpers.formatSpanishNumber(streakVal, 0);
+      streakDaysEl.textContent = formatNumberLocale(ctx.helpers, streakVal, 0, lang);
     }
 
     if (readoutEl) {
       if (cal.busiest_day) {
         readoutEl.textContent =
-          "PULSA UN DÍA · PICO: " +
+          dict.calReadoutPeakPrefix +
           String(cal.busiest_day.date_formatted || "").toUpperCase() +
           " (" +
           String(cal.busiest_day.total_formatted || "") +
           ")";
       } else {
-        readoutEl.textContent = "PULSA CUALQUIER DÍA CON COLOR PARA VER EL DETALLE.";
+        readoutEl.textContent = dict.calReadoutFallback;
       }
     }
 
@@ -3299,9 +3726,10 @@
 
   function renderSlidePersonality(ctx) {
     var mountEl = document.getElementById("s-persona-mount");
+    var dict = getCopy(ctx);
     if (mountEl && ctx.patterns && typeof ctx.patterns.renderPersonality === "function") {
       ctx.patterns.renderPersonality(mountEl, ctx.personality, {
-        kicker: "10 / PERSONALIDAD FINANCIERA"
+        kicker: dict.personaKicker
       });
     }
   }
@@ -3381,10 +3809,13 @@
     var summary = ctx.summary;
     var balances = ctx.balances;
     var helpers = ctx.helpers;
+    var lang = getLang(ctx);
+    var dict = COPY[lang];
     var periodEl = document.getElementById("s8-period");
     var titleEl = document.getElementById("s8-title");
     var participantsEl = document.getElementById("s8-participants");
     var sealTopEl = document.getElementById("s8-seal-top");
+    var sealBotEl = document.getElementById("s8-seal-bot");
     var archKickerEl = document.getElementById("s8-archetype-kicker");
     var archTitleEl = document.getElementById("s8-archetype-title");
     var archSubEl = document.getElementById("s8-archetype-subtitle");
@@ -3392,7 +3823,7 @@
     var balanceNoteEl = document.getElementById("s8-balance-note");
     var generatedEl = document.getElementById("s8-generated");
     var footerTagEl = document.getElementById("s8-footer-tag");
-    var copy = getParticipantCopy(meta);
+    var copy = getParticipantCopy(meta, lang);
 
     if (periodEl) {
       periodEl.textContent = meta.period_label || "";
@@ -3401,10 +3832,13 @@
       titleEl.textContent = meta.title || "Tricount Wrapped";
     }
     if (participantsEl) {
-      participantsEl.textContent = helpers.joinParticipants(meta.participants);
+      participantsEl.textContent = helpers.joinParticipants(meta.participants, lang);
     }
     if (sealTopEl) {
       sealTopEl.textContent = copy.sealTop;
+    }
+    if (sealBotEl) {
+      sealBotEl.textContent = copy.sealBot;
     }
     if (archKickerEl) {
       var personaCode =
@@ -3416,10 +3850,10 @@
         : copy.archetypeKicker;
     }
     if (archTitleEl) {
-      archTitleEl.textContent = summary.archetype_title || "Equipo Imparable";
+      archTitleEl.textContent = summary.archetype_title || dict.summaryTitleFallback;
     }
     if (archSubEl) {
-      archSubEl.textContent = summary.archetype_subtitle || "Cuentas claras y mil planes juntos.";
+      archSubEl.textContent = summary.archetype_subtitle || dict.summarySubtitleFallback;
     }
     if (highlightsEl) {
       highlightsEl.innerHTML = "";
@@ -3452,9 +3886,9 @@
           : [];
       if (transfers.length > 0) {
         var topTransfer = transfers[0];
-        var extraSuffix = transfers.length > 1 ? " (+" + (transfers.length - 1) + " más)" : "";
+        var extraSuffix = formatMoreSuffix(transfers.length - 1, dict, false);
         balanceNoteEl.textContent =
-          "BALANCE GASTOS: " +
+          dict.balanceNotePrefix +
           (topTransfer.from_name || "") +
           " → " +
           (topTransfer.to_name || "") +
@@ -3468,7 +3902,9 @@
       }
     }
     if (generatedEl) {
-      generatedEl.textContent = meta.generated_at ? "GEN " + meta.generated_at : "TICKET OFICIAL";
+      generatedEl.textContent = meta.generated_at
+        ? "GEN " + meta.generated_at
+        : dict.generatedFallback;
     }
     if (footerTagEl) {
       footerTagEl.textContent = copy.footerTag;
@@ -3478,6 +3914,7 @@
   function animateSlide8SummaryGsap(ctx) {
     var slideEl = ctx.slides[10];
     var gsapLib = ctx.gsap;
+    var dict = getCopy(ctx);
     var footerDownloadWrap = ctx.elements.footerDownloadWrap;
     if (!slideEl) {
       return;
@@ -3495,7 +3932,7 @@
           printerEl.classList.add("is-printed");
         }
         if (printerStateEl) {
-          printerStateEl.textContent = "LISTO";
+          printerStateEl.textContent = dict.printerReady;
         }
         return;
       }
@@ -3503,7 +3940,7 @@
         printerEl.classList.add("is-printing");
       }
       if (printerStateEl) {
-        printerStateEl.textContent = "IMPRIMIENDO…";
+        printerStateEl.textContent = dict.printerPrinting;
       }
       ctx.player.scheduleTimeout(function () {
         if (printerEl) {
@@ -3511,7 +3948,7 @@
           printerEl.classList.add("is-printed");
         }
         if (printerStateEl) {
-          printerStateEl.textContent = "LISTO";
+          printerStateEl.textContent = dict.printerReady;
         }
         if (ctx && ctx.audio && !ctx.helpers.isReducedMotion()) {
           ctx.audio.playCue("stamp");
@@ -3546,7 +3983,7 @@
         printerEl.classList.add("is-printed");
       }
       if (printerStateEl) {
-        printerStateEl.textContent = "LISTO";
+        printerStateEl.textContent = dict.printerReady;
       }
       return;
     }
@@ -3590,7 +4027,7 @@
           printerEl.classList.add("is-printing");
         }
         if (printerStateEl) {
-          printerStateEl.textContent = "IMPRIMIENDO…";
+          printerStateEl.textContent = dict.printerPrinting;
         }
       },
       null,
@@ -3678,7 +4115,7 @@
             printerEl.classList.add("is-printed");
           }
           if (printerStateEl) {
-            printerStateEl.textContent = "LISTO";
+            printerStateEl.textContent = dict.printerReady;
           }
         },
         null,
@@ -3744,6 +4181,32 @@
     return lines;
   }
 
+  function truncateCanvasText(canvasCtx, text, maxWidth) {
+    var str = String(text || "");
+    if (!str || maxWidth <= 0) {
+      return "";
+    }
+    if (canvasCtx.measureText(str).width <= maxWidth) {
+      return str;
+    }
+    var ellipsis = "…";
+    if (canvasCtx.measureText(ellipsis).width > maxWidth) {
+      return "";
+    }
+    var lo = 0;
+    var hi = str.length;
+    while (lo < hi) {
+      var mid = Math.ceil((lo + hi) / 2);
+      var candidate = str.slice(0, mid).replace(/\s+$/, "") + ellipsis;
+      if (canvasCtx.measureText(candidate).width <= maxWidth) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return str.slice(0, lo).replace(/\s+$/, "") + ellipsis;
+  }
+
   function drawSerratedReceiptPath(canvasCtx, x, y, w, h, toothW, toothH) {
     var teeth = Math.floor(w / toothW);
     var actualToothW = w / teeth;
@@ -3783,6 +4246,8 @@
     var summary = ctx.summary || {};
     var balances = ctx.balances || {};
     var helpers = ctx.helpers || {};
+    var lang = getLang(ctx);
+    var dict = COPY[lang];
 
     var width = 1080;
     var height = 1920;
@@ -3794,7 +4259,7 @@
       return null;
     }
 
-    var copy = getParticipantCopy(meta);
+    var copy = getParticipantCopy(meta, lang);
     var displayFont = '"Arial Black", "Helvetica Neue", "Liberation Sans", Arial, sans-serif';
     var serifFont = 'italic 400 28px Georgia, "Liberation Serif", serif';
     var monoFont = '"Courier 10 Pitch", "Liberation Mono", "Courier New", monospace';
@@ -3869,7 +4334,7 @@
     canvasCtx.fillStyle = "#635D52";
     var participantLines = wrapCanvasText(
       canvasCtx,
-      helpers.joinParticipants(meta.participants).toUpperCase(),
+      helpers.joinParticipants(meta.participants, lang).toUpperCase(),
       innerW
     ).slice(0, 2);
     participantLines.forEach(function (line) {
@@ -3918,11 +4383,13 @@
     canvasCtx.stroke();
 
     canvasCtx.fillStyle = "#C83517";
-    canvasCtx.font = "700 14px " + monoFont;
+    canvasCtx.font = "700 12px " + monoFont;
     canvasCtx.textAlign = "center";
-    canvasCtx.fillText(copy.sealCanvasTop, 0, -52);
-    canvasCtx.fillText("OFICIAL", 0, 62);
+    canvasCtx.textBaseline = "middle";
+    canvasCtx.fillText(copy.sealCanvasTop, 0, -57);
+    canvasCtx.fillText(copy.sealCanvasOfficial, 0, 57);
     canvasCtx.font = "700 34px " + displayFont;
+    canvasCtx.textBaseline = "alphabetic";
     canvasCtx.fillText("♥", 0, 12);
     canvasCtx.restore();
 
@@ -3944,7 +4411,7 @@
     canvasCtx.fillStyle = "#1B1A17";
     var archTitleLines = wrapCanvasText(
       canvasCtx,
-      summary.archetype_title || "Equipo Imparable",
+      summary.archetype_title || dict.summaryTitleFallback,
       copyW
     ).slice(0, 2);
     var archY = cursorY + 80;
@@ -3955,11 +4422,24 @@
 
     canvasCtx.font = serifFont;
     canvasCtx.fillStyle = "#635D52";
-    var archSubLines = wrapCanvasText(canvasCtx, summary.archetype_subtitle || "", copyW).slice(0, 2);
+    var allSubLines = wrapCanvasText(canvasCtx, summary.archetype_subtitle || "", copyW);
+    var archSubLines;
+    if (allSubLines.length > 3) {
+      archSubLines = [
+        truncateCanvasText(canvasCtx, allSubLines[0], copyW),
+        truncateCanvasText(canvasCtx, allSubLines[1], copyW),
+        truncateCanvasText(canvasCtx, allSubLines.slice(2).join(" "), copyW)
+      ];
+    } else {
+      archSubLines = allSubLines.map(function (line) {
+        return truncateCanvasText(canvasCtx, line, copyW);
+      });
+    }
     var subY = archY + 6;
+    var subStep = archSubLines.length >= 3 ? 32 : 34;
     archSubLines.forEach(function (line) {
       canvasCtx.fillText(line, copyX, subY);
-      subY += 34;
+      subY += subStep;
     });
 
     cursorY = Math.max(sealCy + 114, subY + 34);
@@ -3975,15 +4455,27 @@
       canvasCtx.textAlign = "left";
       canvasCtx.font = "700 23px " + monoFont;
       canvasCtx.fillStyle = "#635D52";
+      var labelW = canvasCtx.measureText(lbl).width;
       canvasCtx.fillText(lbl, innerX, cursorY);
 
+      var maxValW = Math.max(80, innerW - labelW - 28);
       canvasCtx.textAlign = "right";
-      canvasCtx.font = "700 28px " + monoFont;
       canvasCtx.fillStyle = "#1B1A17";
-      if (canvasCtx.measureText(val).width > innerW * 0.58) {
-        canvasCtx.font = "700 23px " + monoFont;
+      var valSizes = [28, 23, 20];
+      var chosenSize = valSizes[valSizes.length - 1];
+      for (var sIdx = 0; sIdx < valSizes.length; sIdx++) {
+        canvasCtx.font = "700 " + valSizes[sIdx] + "px " + monoFont;
+        if (canvasCtx.measureText(val).width <= maxValW) {
+          chosenSize = valSizes[sIdx];
+          break;
+        }
       }
-      canvasCtx.fillText(val, cardX + cardW - 66, cursorY);
+      canvasCtx.font = "700 " + chosenSize + "px " + monoFont;
+      var displayVal =
+        canvasCtx.measureText(val).width > maxValW
+          ? truncateCanvasText(canvasCtx, val, maxValW)
+          : val;
+      canvasCtx.fillText(displayVal, cardX + cardW - 66, cursorY);
 
       cursorY += 94;
     });
@@ -3994,22 +4486,35 @@
         : [];
     if (pngTransfers.length > 0) {
       var topTr = pngTransfers[0];
-      var extraTxt = pngTransfers.length > 1 ? " (+" + (pngTransfers.length - 1) + " MÁS)" : "";
+      var extraTxt = formatMoreSuffix(pngTransfers.length - 1, dict, true);
+      var balanceText =
+        dict.canvasBalancePrefix +
+        String(topTr.from_name || "").toUpperCase() +
+        " → " +
+        String(topTr.to_name || "").toUpperCase() +
+        " " +
+        String(topTr.amount_formatted || "") +
+        extraTxt;
       canvasCtx.textAlign = "center";
       canvasCtx.font = "700 20px " + monoFont;
       canvasCtx.fillStyle = "#C83517";
-      canvasCtx.fillText(
-        "BALANCE: " +
-          String(topTr.from_name || "").toUpperCase() +
-          " → " +
-          String(topTr.to_name || "").toUpperCase() +
-          " " +
-          String(topTr.amount_formatted || "") +
-          extraTxt,
-        width / 2,
-        cursorY - 22
-      );
-      cursorY += 16;
+      var balanceLines = wrapCanvasText(canvasCtx, balanceText, innerW);
+      if (balanceLines.length > 2) {
+        balanceLines = [
+          truncateCanvasText(canvasCtx, balanceLines[0], innerW),
+          truncateCanvasText(canvasCtx, balanceLines.slice(1).join(" "), innerW)
+        ];
+      } else {
+        balanceLines = balanceLines.map(function (line) {
+          return truncateCanvasText(canvasCtx, line, innerW);
+        });
+      }
+      var balY = cursorY - 22;
+      balanceLines.forEach(function (line) {
+        canvasCtx.fillText(line, width / 2, balY);
+        balY += 26;
+      });
+      cursorY = balY + 12;
     }
 
     drawDashedDivider(cursorY - 12);
@@ -4060,9 +4565,7 @@
     var shareTitle =
       (meta.title || "Tricount Wrapped") + (meta.period_label ? " · " + meta.period_label : "");
     var shareText =
-      "Nuestro resumen de Tricount Wrapped" +
-      (meta.period_label ? " (" + meta.period_label + ")" : "") +
-      ".";
+      copy.shareTextBase + (meta.period_label ? " (" + meta.period_label + ")" : "") + ".";
 
     return {
       canvas: canvas,
@@ -4111,9 +4614,14 @@
     }
 
     var helpers = ctx.helpers || {};
+    var dict = getCopy(ctx);
     var btnDownloadLabel =
       (ctx.elements && ctx.elements.btnDownloadLabel) ||
       document.getElementById("btn-download-label");
+    if (downloadLabelTimer === null && cachedDownloadDefaultLabel === null && btnDownloadLabel) {
+      cachedDownloadDefaultLabel = btnDownloadLabel.textContent || null;
+    }
+    var defaultDownloadLabel = cachedDownloadDefaultLabel || dict.downloadDefaultFallback;
 
     function handleDownloaded() {
       playSparkleCue(ctx);
@@ -4121,9 +4629,9 @@
         if (downloadLabelTimer !== null) {
           clearTimeout(downloadLabelTimer);
         }
-        btnDownloadLabel.textContent = "¡Ticket guardado!";
+        btnDownloadLabel.textContent = dict.downloadSavedFlash;
         downloadLabelTimer = setTimeout(function () {
-          btnDownloadLabel.textContent = "Guardar ticket PNG";
+          btnDownloadLabel.textContent = defaultDownloadLabel;
           downloadLabelTimer = null;
         }, 2200);
       }
@@ -4151,14 +4659,17 @@
     }
 
     var helpers = ctx.helpers || {};
+    var dict = getCopy(ctx);
     var btnShareLabel =
       (ctx.elements && ctx.elements.btnShareLabel) || document.getElementById("btn-share-label");
 
     if (shareLabelTimer === null) {
       shareDefaultLabel =
-        btnShareLabel && btnShareLabel.textContent ? btnShareLabel.textContent : "Compartir";
+        btnShareLabel && btnShareLabel.textContent
+          ? btnShareLabel.textContent
+          : dict.shareDefaultFallback;
     }
-    var defaultLabel = shareDefaultLabel || "Compartir";
+    var defaultLabel = shareDefaultLabel || dict.shareDefaultFallback;
 
     function restoreShareLabel() {
       if (shareLabelTimer !== null) {
@@ -4195,15 +4706,15 @@
         mode: "share",
         onShared: function () {
           playSparkleCue(ctx);
-          flashShareLabel("¡Compartido!");
+          flashShareLabel(dict.shareSharedFlash);
         },
         onCopied: function () {
           playSparkleCue(ctx);
-          flashShareLabel("¡Copiado!");
+          flashShareLabel(dict.shareCopiedFlash);
         },
         onDownloaded: function () {
           playSparkleCue(ctx);
-          flashShareLabel("¡Guardado!");
+          flashShareLabel(dict.shareSavedFlash);
         },
         onCanceled: function () {
           restoreShareLabel();
@@ -4214,7 +4725,7 @@
 
     fallbackDownloadPoster(poster, function () {
       playSparkleCue(ctx);
-      flashShareLabel("¡Guardado!");
+      flashShareLabel(dict.shareSavedFlash);
     });
   }
 
@@ -4345,17 +4856,27 @@
       }
     ],
     getChapterName: function (index, defaultName, ctx) {
-      if (ctx && ctx.meta && ctx.meta.is_all_time) {
-        if (index === 4) {
-          return "El gran capricho";
-        }
-        if (index === 7) {
-          return "Ritmo mes a mes";
-        }
+      var dict = getCopy(ctx);
+      var meta = (ctx && ctx.meta) || {};
+      var isSolo = Array.isArray(meta.participants) && meta.participants.length <= 1;
+      if (meta.is_all_time && dict.allTimeChapters && dict.allTimeChapters[index]) {
+        return dict.allTimeChapters[index];
+      }
+      if (index === 6 && isSolo) {
+        return dict.classicsHeadingSolo;
+      }
+      if (dict.chapters && dict.chapters[index]) {
+        return dict.chapters[index];
       }
       return defaultName;
     },
     mount: function (ctx) {
+      var btnDownloadLabel =
+        (ctx.elements && ctx.elements.btnDownloadLabel) ||
+        document.getElementById("btn-download-label");
+      if (btnDownloadLabel && btnDownloadLabel.textContent) {
+        cachedDownloadDefaultLabel = btnDownloadLabel.textContent;
+      }
       renderSlide1Cover(ctx);
       renderSlideFirstExpense(ctx);
       renderSlide2Totals(ctx);

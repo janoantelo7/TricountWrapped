@@ -188,6 +188,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   border-bottom: 1.5px solid var(--paper-ink);
   padding-bottom: 7px;
   font-family: var(--font-mono);
@@ -2416,4 +2417,55 @@
 .has-gsap .slide-cover .cover-title,
 .has-gsap .slide .slide-heading {
   padding-bottom: 2px;
+}
+
+@media (max-width: 360px) {
+  .cover-issue-row {
+    font-size: 9.5px;
+    letter-spacing: 0.06em;
+  }
+
+  .zine-cutout {
+    padding: 10px 10px;
+    gap: 6px;
+  }
+
+  .zine-label {
+    font-size: 12.5px;
+  }
+
+  .zine-stat {
+    font-size: 9.5px;
+  }
+
+  .receipt-body {
+    padding: 12px 12px 13px;
+  }
+
+  .receipt-highlight-row {
+    gap: 4px;
+  }
+
+  .receipt-leader {
+    min-width: 4px;
+    margin: 0 1px;
+  }
+
+  .receipt-highlight-row dt {
+    font-size: 8.4px;
+    letter-spacing: 0.01em;
+  }
+
+  .receipt-highlight-row dd {
+    font-size: 9.2px;
+    max-width: 74%;
+    letter-spacing: -0.01em;
+  }
+
+  .receipt-meta-line {
+    font-size: 7.8px;
+    letter-spacing: 0.02em;
+    gap: 6px;
+    white-space: nowrap;
+  }
 }

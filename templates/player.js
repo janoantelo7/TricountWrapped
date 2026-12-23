@@ -43,6 +43,136 @@
   var personality = report.personality || null;
 
   /* ------------------------------------------------------------------------
+     Localization Payload Parsing (#wrapped-i18n)
+     ------------------------------------------------------------------------ */
+
+  var ES_MONTH_SHORT = [
+    "Ene",
+    "Feb",
+    "Mar",
+    "Abr",
+    "May",
+    "Jun",
+    "Jul",
+    "Ago",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dic"
+  ];
+  var EN_MONTH_SHORT = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec"
+  ];
+
+  var DEFAULT_I18N = {
+    es: {
+      enable_sound: "Activar sonido",
+      mute_sound: "Silenciar sonido",
+      pause_playback: "Pausar reproducción",
+      resume_playback: "Reanudar reproducción",
+      index_kicker: "ÍNDICE",
+      chapter_story_singular: "Historia",
+      chapter_story_plural: "Historias",
+      chapter_story_prefix: "Historia",
+      chapter_current: "Actual",
+      chapter_go: "Ir",
+      share_btn: "Compartir",
+      share_png_aria: "Compartir imagen PNG",
+      share_img_aria: "Compartir imagen",
+      copy_btn: "Copiar",
+      copy_png_aria: "Copiar imagen PNG al portapapeles",
+      copy_img_aria: "Copiar imagen al portapapeles",
+      group_fallback: "El grupo",
+      join_and: " y ",
+      month_short: ES_MONTH_SHORT,
+      cal_title_prefix: "Mapa diario de",
+      cal_active_day_singular: "día activo",
+      cal_active_day_plural: "días activos",
+      cal_active_total_suffix: "en total",
+      cal_aria_prefix: "Calendario anual de gastos",
+      cal_expense_singular: "gasto",
+      cal_expense_plural: "gastos",
+      cal_in_streak_suffix: "· en tu racha récord",
+      persona_kicker: "PERSONALIDAD FINANCIERA",
+      persona_fallback_title: "Vuestro Estilo Tricount",
+      persona_code_aria: "Código financiero"
+    },
+    en: {
+      enable_sound: "Enable sound",
+      mute_sound: "Mute sound",
+      pause_playback: "Pause playback",
+      resume_playback: "Resume playback",
+      index_kicker: "INDEX",
+      chapter_story_singular: "Story",
+      chapter_story_plural: "Stories",
+      chapter_story_prefix: "Story",
+      chapter_current: "Current",
+      chapter_go: "Go",
+      share_btn: "Share",
+      share_png_aria: "Share PNG image",
+      share_img_aria: "Share image",
+      copy_btn: "Copy",
+      copy_png_aria: "Copy PNG image to clipboard",
+      copy_img_aria: "Copy image to clipboard",
+      group_fallback: "The group",
+      join_and: " and ",
+      month_short: EN_MONTH_SHORT,
+      cal_title_prefix: "Daily map for",
+      cal_active_day_singular: "active day",
+      cal_active_day_plural: "active days",
+      cal_active_total_suffix: "total",
+      cal_aria_prefix: "Annual expense calendar",
+      cal_expense_singular: "expense",
+      cal_expense_plural: "expenses",
+      cal_in_streak_suffix: "· in your record streak",
+      persona_kicker: "FINANCIAL PERSONALITY",
+      persona_fallback_title: "Your Tricount Style",
+      persona_code_aria: "Financial code"
+    }
+  };
+
+  function normalizeLang(value) {
+    var cleaned = String(value || "").trim().toLowerCase();
+    return cleaned === "en" ? "en" : "es";
+  }
+
+  var docLang =
+    document.documentElement && document.documentElement.getAttribute
+      ? document.documentElement.getAttribute("lang")
+      : "";
+  var lang = normalizeLang(meta.lang || docLang || "es");
+  var i18n = {};
+  var baseI18n = DEFAULT_I18N[lang];
+  Object.keys(baseI18n).forEach(function (k) {
+    i18n[k] = baseI18n[k];
+  });
+
+  var i18nEl = document.getElementById("wrapped-i18n");
+  if (i18nEl) {
+    try {
+      var parsedI18n = JSON.parse(i18nEl.textContent || "{}");
+      if (parsedI18n && typeof parsedI18n === "object" && !Array.isArray(parsedI18n)) {
+        Object.keys(parsedI18n).forEach(function (key) {
+          i18n[key] = parsedI18n[key];
+        });
+      }
+    } catch (i18nErr) {
+      console.error("Failed to parse #wrapped-i18n JSON:", i18nErr);
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      DOM References
      ------------------------------------------------------------------------ */
 
@@ -163,8 +293,10 @@
   };
 
   /* ------------------------------------------------------------------------
-     Shared Spanish Formatting & DOM Helpers
+     Shared Formatting & DOM Helpers
      ------------------------------------------------------------------------ */
+
+  var EN_TIGHT_PREFIX_SYMBOLS = { "€": true, "$": true, "£": true, "¥": true };
 
   function isReducedMotion() {
     return Boolean(
@@ -172,29 +304,57 @@
     );
   }
 
-  function formatSpanishNumber(value, decimals) {
+  function formatNumber(value, decimals, targetLang) {
     var num = Number(value);
     if (!isFinite(num)) {
       num = 0;
     }
+    var resolvedLang = targetLang ? normalizeLang(targetLang) : lang;
     var dec = typeof decimals === "number" ? decimals : 0;
     var fixed = num.toFixed(dec);
+    if (Number(fixed) === 0) {
+      fixed = (0).toFixed(dec);
+    }
     var parts = fixed.split(".");
-    var intPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-    return dec > 0 ? intPart + "," + parts[1] : intPart;
+    var thousandsSep = resolvedLang === "en" ? "," : ".";
+    var decimalSep = resolvedLang === "en" ? "." : ",";
+    var intPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, thousandsSep);
+    return dec > 0 ? intPart + decimalSep + parts[1] : intPart;
   }
 
-  function formatCurrency(value, symbol) {
+  function formatSpanishNumber(value, decimals) {
+    return formatNumber(value, decimals, "es");
+  }
+
+  function formatCurrency(value, symbol, targetLang) {
+    var num = Number(value);
+    if (!isFinite(num)) {
+      num = 0;
+    }
+    var resolvedLang = targetLang ? normalizeLang(targetLang) : lang;
     var sym = symbol || meta.currency_symbol || "€";
-    return formatSpanishNumber(value, 2) + " " + sym;
+    var rounded = Number(num.toFixed(2));
+    var sign = rounded < 0 ? "-" : "";
+    var absFormatted = formatNumber(Math.abs(rounded), 2, resolvedLang);
+    if (resolvedLang === "en") {
+      if (EN_TIGHT_PREFIX_SYMBOLS[sym]) {
+        return sign + sym + absFormatted;
+      }
+      return sign + sym + " " + absFormatted;
+    }
+    return sign + absFormatted + " " + sym;
   }
 
-  function formatPct(value) {
+  function formatPct(value, targetLang) {
     var num = Number(value);
     if (!isFinite(num)) {
       return "0%";
     }
-    return formatSpanishNumber(num, num % 1 === 0 ? 0 : 1) + "%";
+    var resolvedLang = targetLang ? normalizeLang(targetLang) : lang;
+    if (Number(num.toFixed(1)) === 0) {
+      return "0%";
+    }
+    return formatNumber(num, num % 1 === 0 ? 0 : 1, resolvedLang) + "%";
   }
 
   function getMonthKey(m) {
@@ -211,9 +371,16 @@
     return String(m.month != null ? m.month : "");
   }
 
-  function joinParticipants(list) {
+  function joinParticipants(list, targetLang) {
+    var resolvedLang = targetLang ? normalizeLang(targetLang) : lang;
     if (!Array.isArray(list) || list.length === 0) {
-      return "El grupo";
+      var fallback =
+        resolvedLang === lang && i18n.group_fallback
+          ? String(i18n.group_fallback)
+          : resolvedLang === "en"
+          ? "The group"
+          : "El grupo";
+      return fallback.charAt(0).toUpperCase() + fallback.slice(1);
     }
     if (list.length === 1) {
       return String(list[0]);
@@ -221,7 +388,13 @@
     if (list.length === 2) {
       return String(list[0]) + " & " + String(list[1]);
     }
-    return list.slice(0, -1).join(", ") + " y " + list[list.length - 1];
+    var joinAnd =
+      resolvedLang === lang && i18n.join_and
+        ? String(i18n.join_and)
+        : resolvedLang === "en"
+        ? " and "
+        : " y ";
+    return list.slice(0, -1).join(", ") + joinAnd + list[list.length - 1];
   }
 
   function slugifyPeriod(text) {
@@ -511,6 +684,7 @@
   }
 
   var helpers = {
+    formatNumber: formatNumber,
     formatSpanishNumber: formatSpanishNumber,
     formatCurrency: formatCurrency,
     formatPct: formatPct,
@@ -1571,7 +1745,7 @@
     if (btnSound) {
       btnSound.classList.toggle("is-hidden", !supported);
       btnSound.setAttribute("aria-pressed", playing ? "true" : "false");
-      btnSound.setAttribute("aria-label", playing ? "Silenciar sonido" : "Activar sonido");
+      btnSound.setAttribute("aria-label", playing ? i18n.mute_sound : i18n.enable_sound);
       btnSound.classList.toggle("is-sound-active", playing);
       btnSound.classList.toggle("is-sound-armed", armed);
     }
@@ -2091,18 +2265,31 @@
     if (fmt === "currency") {
       var currencySym = el.getAttribute("data-count-currency") || meta.currency_symbol || "€";
       if (hasCustomDecimals) {
-        body = formatSpanishNumber(value, decimals) + " " + currencySym;
+        var numVal = Number(value);
+        if (!isFinite(numVal)) {
+          numVal = 0;
+        }
+        var roundedVal = Number(numVal.toFixed(decimals));
+        var curSign = roundedVal < 0 ? "-" : "";
+        var absText = formatNumber(Math.abs(roundedVal), decimals, lang);
+        if (lang === "en") {
+          body = EN_TIGHT_PREFIX_SYMBOLS[currencySym]
+            ? curSign + currencySym + absText
+            : curSign + currencySym + " " + absText;
+        } else {
+          body = curSign + absText + " " + currencySym;
+        }
       } else {
-        body = formatCurrency(value, currencySym);
+        body = formatCurrency(value, currencySym, lang);
       }
     } else if (fmt === "pct") {
       if (hasCustomDecimals) {
-        body = formatSpanishNumber(value, decimals) + "%";
+        body = formatNumber(value, decimals, lang) + "%";
       } else {
-        body = formatPct(value);
+        body = formatPct(value, lang);
       }
     } else {
-      body = formatSpanishNumber(value, hasCustomDecimals ? decimals : 0);
+      body = formatNumber(value, hasCustomDecimals ? decimals : 0, lang);
     }
 
     return prefix + body + suffix;
@@ -2166,10 +2353,14 @@
           }
         };
         if (timeline && typeof timeline.to === "function") {
+          var countPos =
+            typeof position === "number" && delayMs > 0
+              ? position + delayMs / 1000
+              : position;
           if (delayMs > 0 && typeof position === "undefined") {
             tweenVars.delay = delayMs / 1000;
           }
-          timeline.to(proxy, tweenVars, position);
+          timeline.to(proxy, tweenVars, countPos);
         } else {
           tweenVars.delay = delayMs / 1000;
           trackSubAnimation(gsapLib.to(proxy, tweenVars));
@@ -2248,10 +2439,14 @@
           ease: EASE_EDITORIAL
         };
         if (timeline && typeof timeline.fromTo === "function") {
+          var widthPos =
+            typeof position === "number" && delayMs > 0
+              ? position + delayMs / 1000
+              : position;
           if (delayMs > 0 && typeof position === "undefined") {
             toVars.delay = delayMs / 1000;
           }
-          timeline.fromTo(el, { width: "0%" }, toVars, position);
+          timeline.fromTo(el, { width: "0%" }, toVars, widthPos);
         } else {
           toVars.delay = delayMs / 1000;
           trackSubAnimation(gsapLib.fromTo(el, { width: "0%" }, toVars));
@@ -2286,21 +2481,6 @@
   /* ------------------------------------------------------------------------
      Reusable Visual & Animation Patterns (ctx.patterns)
      ------------------------------------------------------------------------ */
-
-  var ES_MONTH_SHORT = [
-    "Ene",
-    "Feb",
-    "Mar",
-    "Abr",
-    "May",
-    "Jun",
-    "Jul",
-    "Ago",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dic"
-  ];
 
   function splitCodePointsEs5(text) {
     var str = String(text == null ? "" : text);
@@ -2341,6 +2521,15 @@
       return null;
     }
 
+    var monthShortList =
+      Array.isArray(i18n.month_short) && i18n.month_short.length === 12
+        ? i18n.month_short
+        : lang === "en"
+        ? EN_MONTH_SHORT
+        : ES_MONTH_SHORT;
+    var expenseSingular = i18n.cal_expense_singular || (lang === "en" ? "expense" : "gasto");
+    var expensePlural = i18n.cal_expense_plural || (lang === "en" ? "expenses" : "gastos");
+
     var displayYear = Number(data.display_year || meta.year || new Date().getFullYear());
     if (!isFinite(displayYear)) {
       displayYear = new Date().getFullYear();
@@ -2362,7 +2551,7 @@
               fallback.push({
                 year: displayYear,
                 month: m + 1,
-                short_label: ES_MONTH_SHORT[m],
+                short_label: monthShortList[m],
                 days_in_month: daysInMonth,
                 first_weekday: firstWeekday
               });
@@ -2374,19 +2563,32 @@
       var caption = document.createElement("p");
       caption.className = "tw-cal-caption";
       var totalActiveAll = Number(data.active_days || 0);
+      var activeDayWord =
+        totalActiveAll === 1
+          ? i18n.cal_active_day_singular || (lang === "en" ? "active day" : "día activo")
+          : i18n.cal_active_day_plural || (lang === "en" ? "active days" : "días activos");
+      var totalSuffix = i18n.cal_active_total_suffix || (lang === "en" ? "total" : "en total");
+      var titlePrefix =
+        i18n.cal_title_prefix || (lang === "en" ? "Daily map for" : "Mapa diario de");
       caption.textContent =
-        "Mapa diario de " +
+        titlePrefix +
+        " " +
         displayYear +
         " · " +
-        formatSpanishNumber(totalActiveAll, 0) +
-        " días activos en total";
+        formatNumber(totalActiveAll, 0, lang) +
+        " " +
+        activeDayWord +
+        " " +
+        totalSuffix;
       container.appendChild(caption);
     }
 
     var grid = document.createElement("div");
     grid.className = "tw-cal-grid";
     grid.setAttribute("role", "group");
-    grid.setAttribute("aria-label", "Calendario anual de gastos " + displayYear);
+    var calAriaPrefix =
+      i18n.cal_aria_prefix || (lang === "en" ? "Annual expense calendar" : "Calendario anual de gastos");
+    grid.setAttribute("aria-label", calAriaPrefix + " " + displayYear);
 
     var selectedBtn = null;
     var cellsCount = 0;
@@ -2403,8 +2605,11 @@
         audioController.playCue("tap");
       }
       if (readoutEl) {
-        var ticketWord = dayInfo.count === 1 ? "gasto" : "gastos";
-        var streakTag = dayInfo.in_longest_streak ? " · en tu racha récord" : "";
+        var ticketWord = dayInfo.count === 1 ? expenseSingular : expensePlural;
+        var streakSuffix =
+          i18n.cal_in_streak_suffix ||
+          (lang === "en" ? "· in your record streak" : "· en tu racha récord");
+        var streakTag = dayInfo.in_longest_streak ? " " + streakSuffix : "";
         readoutEl.textContent =
           dayInfo.date_formatted +
           " · " +
@@ -2437,7 +2642,7 @@
 
       var nameEl = document.createElement("div");
       nameEl.className = "tw-cal-month-name";
-      nameEl.textContent = String(mInfo.short_label || ES_MONTH_SHORT[mNum - 1] || "").toUpperCase();
+      nameEl.textContent = String(mInfo.short_label || monthShortList[mNum - 1] || "").toUpperCase();
       monthEl.appendChild(nameEl);
 
       var daysEl = document.createElement("div");
@@ -2469,7 +2674,7 @@
           if (dayInfo.in_longest_streak) {
             cellEl.classList.add("is-streak");
           }
-          var gWord = dayInfo.count === 1 ? "gasto" : "gastos";
+          var gWord = dayInfo.count === 1 ? expenseSingular : expensePlural;
           cellEl.setAttribute(
             "aria-label",
             dayInfo.date_formatted + ": " + dayInfo.count + " " + gWord + ", " + dayInfo.total_formatted
@@ -2723,7 +2928,10 @@
 
     var kicker = document.createElement("p");
     kicker.className = "tw-persona-kicker";
-    kicker.textContent = options.kicker || "PERSONALIDAD FINANCIERA";
+    kicker.textContent =
+      options.kicker ||
+      i18n.persona_kicker ||
+      (lang === "en" ? "FINANCIAL PERSONALITY" : "PERSONALIDAD FINANCIERA");
     content.appendChild(kicker);
 
     var hasFullProfile = Boolean(
@@ -2738,7 +2946,10 @@
       var fallbackTitle = document.createElement("h2");
       fallbackTitle.className = "tw-persona-title";
       fallbackTitle.textContent =
-        (data && data.title) || summary.archetype_title || "Vuestro Estilo Tricount";
+        (data && data.title) ||
+        summary.archetype_title ||
+        i18n.persona_fallback_title ||
+        (lang === "en" ? "Your Tricount Style" : "Vuestro Estilo Tricount");
       content.appendChild(fallbackTitle);
 
       var fallbackSub = document.createElement("p");
@@ -2754,7 +2965,12 @@
 
     var codeRow = document.createElement("div");
     codeRow.className = "tw-persona-code";
-    codeRow.setAttribute("aria-label", "Código financiero " + data.code);
+    codeRow.setAttribute(
+      "aria-label",
+      (i18n.persona_code_aria || (lang === "en" ? "Financial code" : "Código financiero")) +
+        " " +
+        data.code
+    );
 
     var legendList = Array.isArray(data.legend) ? data.legend : [];
     for (var i = 0; i < 4; i += 1) {
@@ -2947,9 +3163,13 @@
         );
       }
 
+      var traitsStart =
+        typeof pos === "number" && tl.duration() === 0
+          ? pos
+          : Math.max(0, tl.duration() - 0.12);
       runDeclarativeAnimations(container, {
         timeline: tl,
-        position: "-=0.12",
+        position: traitsStart,
         includeManual: true,
         force: true
       });
@@ -2977,7 +3197,8 @@
      ------------------------------------------------------------------------ */
 
   function getResolvedChapterName(item, idx) {
-    var defaultName = (item && item.name) || "Historia " + (idx + 1);
+    var storyPrefix = i18n.chapter_story_prefix || (lang === "en" ? "Story" : "Historia");
+    var defaultName = (item && item.name) || storyPrefix + " " + (idx + 1);
     if (activeTheme && typeof activeTheme.getChapterName === "function") {
       return activeTheme.getChapterName(idx, defaultName, sharedContext);
     }
@@ -3014,8 +3235,13 @@
     }
     if (chapterDrawerKickerEl) {
       var countLabel = padTwo(totalSlides);
+      var indexKicker = i18n.index_kicker || (lang === "en" ? "INDEX" : "ÍNDICE");
+      var storyWord =
+        totalSlides === 1
+          ? i18n.chapter_story_singular || (lang === "en" ? "Story" : "Historia")
+          : i18n.chapter_story_plural || (lang === "en" ? "Stories" : "Historias");
       chapterDrawerKickerEl.textContent =
-        "ÍNDICE · " + countLabel + (totalSlides === 1 ? " HISTORIA" : " HISTORIAS");
+        indexKicker + " · " + countLabel + " " + String(storyWord).toUpperCase();
     }
 
     state.progressFills = [];
@@ -3041,6 +3267,8 @@
       return;
     }
     chapterListEl.innerHTML = "";
+    var currentText = String(i18n.chapter_current || (lang === "en" ? "Current" : "Actual")).toUpperCase();
+    var goText = String(i18n.chapter_go || (lang === "en" ? "Go" : "Ir")).toUpperCase() + " →";
     slideDefs.forEach(function (item, idx) {
       var li = document.createElement("li");
       li.className = "chapter-item";
@@ -3060,7 +3288,7 @@
 
       var tone = document.createElement("span");
       tone.className = "chapter-tone";
-      tone.textContent = idx === state.currentIndex ? "ACTUAL" : "IR →";
+      tone.textContent = idx === state.currentIndex ? currentText : goText;
 
       btn.appendChild(num);
       btn.appendChild(name);
@@ -3142,7 +3370,7 @@
       btnPause.setAttribute("aria-pressed", state.manualPaused ? "true" : "false");
       btnPause.setAttribute(
         "aria-label",
-        state.manualPaused ? "Reanudar reproducción" : "Pausar reproducción"
+        state.manualPaused ? i18n.resume_playback : i18n.pause_playback
       );
     }
     if (iconPause && iconPlay) {
@@ -3216,17 +3444,17 @@
     if (canShareFiles()) {
       btnShare.classList.remove("is-hidden");
       if (btnShareLabel) {
-        btnShareLabel.textContent = "Compartir";
+        btnShareLabel.textContent = i18n.share_btn;
       }
-      btnShare.setAttribute("aria-label", "Compartir imagen PNG");
-      btnShare.setAttribute("title", "Compartir imagen");
+      btnShare.setAttribute("aria-label", i18n.share_png_aria);
+      btnShare.setAttribute("title", i18n.share_img_aria);
     } else if (canCopyPngToClipboard()) {
       btnShare.classList.remove("is-hidden");
       if (btnShareLabel) {
-        btnShareLabel.textContent = "Copiar";
+        btnShareLabel.textContent = i18n.copy_btn;
       }
-      btnShare.setAttribute("aria-label", "Copiar imagen PNG al portapapeles");
-      btnShare.setAttribute("title", "Copiar imagen al portapapeles");
+      btnShare.setAttribute("aria-label", i18n.copy_png_aria);
+      btnShare.setAttribute("title", i18n.copy_img_aria);
     } else {
       btnShare.classList.add("is-hidden");
     }
@@ -3721,6 +3949,8 @@
 
   function buildContext() {
     return {
+      lang: lang,
+      i18n: i18n,
       report: report,
       meta: meta,
       totals: totals,
@@ -3749,11 +3979,12 @@
   }
 
   function discoverSlidesFromDom() {
+    var storyPrefix = i18n.chapter_story_prefix || (lang === "en" ? "Story" : "Historia");
     return slides.map(function (el, idx) {
       return {
         id: el.getAttribute("data-slide-id") || "slide-" + idx,
         num: padTwo(idx + 1),
-        name: el.getAttribute("data-chapter-name") || "Historia " + (idx + 1),
+        name: el.getAttribute("data-chapter-name") || storyPrefix + " " + (idx + 1),
         light: el.classList.contains("slide-theme-light")
       };
     });

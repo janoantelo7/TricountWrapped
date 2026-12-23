@@ -8,21 +8,45 @@ from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
+from src.i18n import DEFAULT_LANG, Language, normalize_lang
 from src.models import Allocation, Expense, Participant, TricountData
 
 _CENT = Decimal("0.01")
 _HUNDRED = Decimal("100")
 
-_MOCK_PARTICIPANT_NAMES: tuple[str, ...] = (
-    "Alex",
-    "Lucía",
-    "Marcos",
-    "Elena",
-    "Sofía",
-    "Diego",
-    "Paula",
-    "Hugo",
-)
+_MOCK_PARTICIPANT_NAMES_BY_LANG: dict[Language, tuple[str, ...]] = {
+    "es": (
+        "Alex",
+        "Lucía",
+        "Marcos",
+        "Elena",
+        "Sofía",
+        "Diego",
+        "Paula",
+        "Hugo",
+    ),
+    "en": (
+        "Alex",
+        "Lucy",
+        "Mark",
+        "Emma",
+        "Sophia",
+        "Daniel",
+        "Paula",
+        "Hugo",
+    ),
+}
+_MOCK_PARTICIPANT_NAMES: tuple[str, ...] = _MOCK_PARTICIPANT_NAMES_BY_LANG["es"]
+
+_PARTICIPANT_FALLBACK_LABEL: dict[Language, str] = {
+    "es": "Participante",
+    "en": "Participant",
+}
+
+_MOCK_TITLES_BY_LANG: dict[Language, tuple[str, str, str]] = {
+    "es": ("Mis Gastos", "Piso y Escapadas", "Viaje y Planes en Grupo"),
+    "en": ("My Expenses", "Flat & Getaways", "Group Trip & Plans"),
+}
 
 _MONTH_MAX_DAY: dict[int, int] = {
     1: 31,
@@ -78,6 +102,69 @@ _RECURRING_POOL: tuple[tuple[str, str, float, float, int], ...] = (
     ("Entradas teatro", "ENTERTAINMENT", 36.00, 74.00, 2),
 )
 
+_RECURRING_POOL_EN: tuple[tuple[str, str, float, float, int], ...] = (
+    ("Specialty coffee", "FOOD_AND_DRINK", 3.50, 8.20, 14),
+    ("Grocery run", "GROCERIES", 32.00, 78.00, 11),
+    ("Weekly groceries", "GROCERIES", 44.00, 89.00, 7),
+    ("Gas", "TRANSPORT", 42.00, 68.00, 8),
+    ("Sushi dinner", "FOOD_AND_DRINK", 34.00, 64.00, 7),
+    ("Artisan bakery", "FOOD_AND_DRINK", 4.20, 11.50, 6),
+    ("Corner produce market", "GROCERIES", 12.00, 26.00, 6),
+    ("Friday tapas", "FOOD_AND_DRINK", 22.00, 48.00, 6),
+    ("Sunday drinks", "FOOD_AND_DRINK", 14.00, 32.00, 5),
+    ("Movies & popcorn", "ENTERTAINMENT", 18.00, 29.00, 4),
+    ("Uber ride home", "TRANSPORT", 9.50, 24.00, 5),
+    ("Pharmacy", "OTHER", 8.50, 34.00, 4),
+    ("Sunday brunch", "FOOD_AND_DRINK", 24.00, 42.00, 4),
+    ("Ikea home essentials", "SHOPPING", 19.00, 65.00, 3),
+    ("Gelato stroll", "FOOD_AND_DRINK", 6.00, 11.00, 4),
+    ("Movie night pizza", "FOOD_AND_DRINK", 18.00, 32.00, 4),
+    ("Hardware store supplies", "SHOPPING", 7.50, 28.00, 3),
+    ("Theater tickets", "ENTERTAINMENT", 36.00, 74.00, 2),
+)
+
+_RECURRING_POOL_BY_LANG: dict[Language, tuple[tuple[str, str, float, float, int], ...]] = {
+    "es": _RECURRING_POOL,
+    "en": _RECURRING_POOL_EN,
+}
+
+_MOCK_COPY_BY_LANG: dict[Language, dict[str, str]] = {
+    "es": {
+        "sofa": "Sofá cama salón",
+        "menorca": "Vuelos y apartamento Menorca",
+        "coffee": "Café de especialidad",
+        "groceries": "Compra Mercadona",
+        "weekly_groceries": "Mercadona semanal",
+        "kayaks": "Alquiler kayaks cala",
+        "sushi": "Cena sushi",
+        "gas": "Gasolina",
+        "gelato": "Helado paseo marítimo",
+        "bag": "Bolsa reutilizable súper",
+        "spa": "Escapada spa Pirineos",
+        "ctrl_balance_june": "Bizum ajuste gastos junio",
+        "ctrl_balance_sep": "Liquidación tras vacaciones",
+        "ctrl_income_jul": "Devolución fianza festival",
+        "ctrl_deleted_aug": "Reserva duplicada hotel (borrada)",
+    },
+    "en": {
+        "sofa": "Living room sofa bed",
+        "menorca": "Flights & apartment Menorca",
+        "coffee": "Specialty coffee",
+        "groceries": "Grocery run",
+        "weekly_groceries": "Weekly groceries",
+        "kayaks": "Cove kayak rental",
+        "sushi": "Sushi dinner",
+        "gas": "Gas",
+        "gelato": "Boardwalk gelato",
+        "bag": "Reusable grocery bag",
+        "spa": "Pyrenees spa getaway",
+        "ctrl_balance_june": "Transfer June expenses adjustment",
+        "ctrl_balance_sep": "Post-vacation settlement",
+        "ctrl_income_jul": "Festival deposit refund",
+        "ctrl_deleted_aug": "Duplicate hotel booking (deleted)",
+    },
+}
+
 
 def _quantize(value: Decimal) -> Decimal:
     """Round a Decimal value to 2 decimal places using ROUND_HALF_UP."""
@@ -108,18 +195,27 @@ def _make_split_allocations(
     return tuple(allocations)
 
 
-def _build_mock_participants(participants_count: int) -> tuple[Participant, ...]:
+def _build_mock_participants(
+    participants_count: int,
+    lang: str | None = DEFAULT_LANG,
+) -> tuple[Participant, ...]:
     """Build deterministic active mock participants for the requested count."""
     if participants_count < 1:
         raise ValueError("participants_count must be at least 1.")
 
+    resolved_lang = normalize_lang(lang)
+    base_names = _MOCK_PARTICIPANT_NAMES_BY_LANG["es"]
+    localized_names = _MOCK_PARTICIPANT_NAMES_BY_LANG[resolved_lang]
+    fallback_label = _PARTICIPANT_FALLBACK_LABEL[resolved_lang]
+
     items: list[Participant] = []
     for idx in range(participants_count):
-        if idx < len(_MOCK_PARTICIPANT_NAMES):
-            name = _MOCK_PARTICIPANT_NAMES[idx]
-            slug = name.lower().replace("í", "i").replace("ó", "o")
+        if idx < len(localized_names):
+            name = localized_names[idx]
+            # Keep participant IDs canonical across languages for exact parity.
+            slug = base_names[idx].lower().replace("í", "i").replace("ó", "o")
         else:
-            name = f"Participante {idx + 1}"
+            name = f"{fallback_label} {idx + 1}"
             slug = f"p{idx + 1}"
         items.append(
             Participant(
@@ -148,21 +244,26 @@ def generate_mock_tricount(
     year: int | None = None,
     seed: int = 42,
     participants_count: int = 2,
+    lang: str | None = DEFAULT_LANG,
 ) -> TricountData:
     """Generate a deterministic mock Tricount dataset for 1..N participants."""
+    resolved_lang = normalize_lang(lang)
     target_year = date.today().year if year is None else year
     rng = random.Random(seed)
 
-    participants = _build_mock_participants(participants_count)
+    participants = _build_mock_participants(participants_count, lang=resolved_lang)
     alex = participants[0]
     lucia = participants[1] if participants_count >= 2 else participants[0]
     third = participants[2] if participants_count >= 3 else lucia
 
+    copy = _MOCK_COPY_BY_LANG[resolved_lang]
+    pool = _RECURRING_POOL_BY_LANG[resolved_lang]
+
     # Pre-build weighted pool for random expense selection.
-    descriptions = [item[0] for item in _RECURRING_POOL]
-    categories = [item[1] for item in _RECURRING_POOL]
-    ranges = [(item[2], item[3]) for item in _RECURRING_POOL]
-    weights = [item[4] for item in _RECURRING_POOL]
+    descriptions = [item[0] for item in pool]
+    categories = [item[1] for item in pool]
+    ranges = [(item[2], item[3]) for item in pool]
+    weights = [item[4] for item in pool]
 
     draft_specs: list[dict[str, object]] = []
 
@@ -174,7 +275,7 @@ def generate_mock_tricount(
         5: [
             {
                 "day": 18,
-                "description": "Sofá cama salón",
+                "description": copy["sofa"],
                 "category": "SHOPPING",
                 "amount": Decimal("489.00"),
                 "payer": alex,
@@ -183,7 +284,7 @@ def generate_mock_tricount(
         8: [
             {
                 "day": 4,
-                "description": "Vuelos y apartamento Menorca",
+                "description": copy["menorca"],
                 "category": "TRAVEL",
                 "amount": Decimal("648.50"),
                 "payer": alex,
@@ -191,42 +292,42 @@ def generate_mock_tricount(
             # 6-day consecutive streak: Aug 10..15
             {
                 "day": 10,
-                "description": "Café de especialidad",
+                "description": copy["coffee"],
                 "category": "FOOD_AND_DRINK",
                 "amount": Decimal("6.80"),
                 "payer": lucia,
             },
             {
                 "day": 11,
-                "description": "Compra Mercadona",
+                "description": copy["groceries"],
                 "category": "GROCERIES",
                 "amount": Decimal("58.40"),
                 "payer": lucia,
             },
             {
                 "day": 12,
-                "description": "Alquiler kayaks cala",
+                "description": copy["kayaks"],
                 "category": "ENTERTAINMENT",
                 "amount": Decimal("46.00"),
                 "payer": alex,
             },
             {
                 "day": 13,
-                "description": "Cena sushi",
+                "description": copy["sushi"],
                 "category": "FOOD_AND_DRINK",
                 "amount": Decimal("54.20"),
                 "payer": alex,
             },
             {
                 "day": 14,
-                "description": "Gasolina",
+                "description": copy["gas"],
                 "category": "TRANSPORT",
                 "amount": Decimal("51.75"),
                 "payer": lucia,
             },
             {
                 "day": 15,
-                "description": "Helado paseo marítimo",
+                "description": copy["gelato"],
                 "category": "FOOD_AND_DRINK",
                 "amount": Decimal("7.60"),
                 "payer": lucia,
@@ -235,7 +336,7 @@ def generate_mock_tricount(
         10: [
             {
                 "day": 12,
-                "description": "Bolsa reutilizable súper",
+                "description": copy["bag"],
                 "category": "GROCERIES",
                 "amount": Decimal("0.85"),
                 "payer": lucia,
@@ -244,7 +345,7 @@ def generate_mock_tricount(
         12: [
             {
                 "day": 21,
-                "description": "Escapada spa Pirineos",
+                "description": copy["spa"],
                 "category": "TRAVEL",
                 "amount": Decimal("375.00"),
                 "payer": lucia,
@@ -254,14 +355,14 @@ def generate_mock_tricount(
 
     # Ensure each core concept appears multiple times with exact phrasing.
     guaranteed_concepts: list[tuple[int, str, str, Decimal]] = [
-        (1, "Compra Mercadona", "GROCERIES", Decimal("52.30")),
-        (3, "Mercadona semanal", "GROCERIES", Decimal("67.90")),
-        (4, "Cena sushi", "FOOD_AND_DRINK", Decimal("48.50")),
-        (6, "Gasolina", "TRANSPORT", Decimal("57.40")),
-        (7, "Café de especialidad", "FOOD_AND_DRINK", Decimal("7.20")),
-        (8, "Mercadona semanal", "GROCERIES", Decimal("74.10")),
-        (9, "Compra Mercadona", "GROCERIES", Decimal("46.80")),
-        (12, "Cena sushi", "FOOD_AND_DRINK", Decimal("59.00")),
+        (1, copy["groceries"], "GROCERIES", Decimal("52.30")),
+        (3, copy["weekly_groceries"], "GROCERIES", Decimal("67.90")),
+        (4, copy["sushi"], "FOOD_AND_DRINK", Decimal("48.50")),
+        (6, copy["gas"], "TRANSPORT", Decimal("57.40")),
+        (7, copy["coffee"], "FOOD_AND_DRINK", Decimal("7.20")),
+        (8, copy["weekly_groceries"], "GROCERIES", Decimal("74.10")),
+        (9, copy["groceries"], "GROCERIES", Decimal("46.80")),
+        (12, copy["sushi"], "FOOD_AND_DRINK", Decimal("59.00")),
     ]
     for month, desc, cat, amt in guaranteed_concepts:
         safe_days = _safe_days_for_month(month)
@@ -298,7 +399,7 @@ def generate_mock_tricount(
         remaining = max(0, target_count - len(month_fixed))
         safe_days = _safe_days_for_month(month)
         for _ in range(remaining):
-            idx = rng.choices(range(len(_RECURRING_POOL)), weights=weights, k=1)[0]
+            idx = rng.choices(range(len(pool)), weights=weights, k=1)[0]
             desc = descriptions[idx]
             cat = categories[idx]
             low, high = ranges[idx]
@@ -306,7 +407,7 @@ def generate_mock_tricount(
             if participants_count == 1:
                 payer = alex
             elif participants_count == 2:
-                # Keep Lucía paying slightly more often on everyday items and Alex on higher ones.
+                # Keep participant #2 paying slightly more often on everyday items and #1 on higher ones.
                 if amount <= Decimal("20.00"):
                     payer = lucia if rng.random() < 0.65 else alex
                 else:
@@ -345,7 +446,7 @@ def generate_mock_tricount(
         {
             "month": 6,
             "day": 28,
-            "description": "Bizum ajuste gastos junio",
+            "description": copy["ctrl_balance_june"],
             "category": "OTHER",
             "amount": Decimal("145.00"),
             "payer": lucia,
@@ -357,7 +458,7 @@ def generate_mock_tricount(
         {
             "month": 9,
             "day": 2,
-            "description": "Liquidación tras vacaciones",
+            "description": copy["ctrl_balance_sep"],
             "category": "OTHER",
             "amount": Decimal("210.00"),
             "payer": third if participants_count >= 3 else alex,
@@ -369,7 +470,7 @@ def generate_mock_tricount(
         {
             "month": 7,
             "day": 19,
-            "description": "Devolución fianza festival",
+            "description": copy["ctrl_income_jul"],
             "category": "ENTERTAINMENT",
             "amount": Decimal("90.00"),
             "payer": alex,
@@ -381,7 +482,7 @@ def generate_mock_tricount(
         {
             "month": 8,
             "day": 22,
-            "description": "Reserva duplicada hotel (borrada)",
+            "description": copy["ctrl_deleted_aug"],
             "category": "TRAVEL",
             "amount": Decimal("999.00"),
             "payer": lucia,
@@ -451,12 +552,13 @@ def generate_mock_tricount(
             )
         )
 
+    solo_title, duo_title, group_title = _MOCK_TITLES_BY_LANG[resolved_lang]
     if participants_count == 1:
-        mock_title = "Mis Gastos"
+        mock_title = solo_title
     elif participants_count == 2:
-        mock_title = "Piso y Escapadas"
+        mock_title = duo_title
     else:
-        mock_title = "Viaje y Planes en Grupo"
+        mock_title = group_title
 
     return TricountData(
         id="mock-tricount-piso-escapadas",

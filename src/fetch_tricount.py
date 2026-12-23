@@ -17,8 +17,10 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 try:
+    from src.i18n import DEFAULT_LANG, SUPPORTED_LANGUAGES, Language, normalize_lang
     from src.models import unwrap_entry as _unwrap_entry
 except ImportError:  # Direct script execution: uv run src/fetch_tricount.py
+    from i18n import DEFAULT_LANG, SUPPORTED_LANGUAGES, Language, normalize_lang  # type: ignore[import-not-found,no-redef]
     from models import unwrap_entry as _unwrap_entry  # type: ignore[import-not-found,no-redef]
 
 BASE_URL = "https://api.tricount.bunq.com"
@@ -51,6 +53,104 @@ _SAFE_CATEGORICAL_FIELDS = {
 _DATE_KEY_MARKERS = ("date", "time", "created", "updated", "deleted")
 _YEAR_RE = re.compile(r"\b(19\d{2}|20\d{2})\b")
 
+_MESSAGES: dict[Language, dict[str, str]] = {
+    "es": {
+        "empty_url_or_key": "La URL o clave pública de Tricount no puede estar vacía.",
+        "no_key_in_url": "No se encontró ninguna clave pública en la URL: {url_or_key!r}",
+        "invalid_key": "Clave pública de Tricount inválida: {url_or_key!r}",
+        "url_missing_key": "La URL no contiene la clave pública del Tricount: {url_or_key!r}",
+        "timeout": "Tiempo de espera agotado al conectar con {url}.",
+        "connection_error": "No se pudo conectar con la API de Tricount ({url}): {exc}",
+        "network_error": "Error de red al consultar {url}: {exc}",
+        "http_no_detail": "Error HTTP sin detalle",
+        "http_error": "La API de Tricount devolvió HTTP {status_code}: {detail}",
+        "invalid_json": "Respuesta JSON inválida desde {url} (se esperaba un objeto JSON).",
+        "missing_session_fields": (
+            "No se pudo obtener Token.token o UserPerson.id en /v1/session-registry-installation."
+        ),
+        "registry_not_found": "No se encontró ningún Tricount para la clave pública {public_key!r}.",
+        "cli_desc": "Descarga el JSON crudo de un Tricount público e inspecciona su esquema.",
+        "help_url_or_key": "URL pública de Tricount (https://tricount.com/<CLAVE>) o clave pública.",
+        "help_output": "Ruta donde guardar el JSON crudo (por defecto: {default}).",
+        "help_timeout": "Timeout de lectura HTTP en segundos (por defecto: 30).",
+        "help_user_agent": (
+            "Cabecera User-Agent personalizada (también admite la variable de entorno TRICOUNT_USER_AGENT)."
+        ),
+        "help_inspect": "Muestra un resumen anonimizado del esquema JSON tras descargar.",
+        "help_inspect_only": "Inspecciona el JSON existente en --output sin llamar a la API.",
+        "help_lang": "Idioma de la salida CLI y mensajes de error: es o en (por defecto: es).",
+        "inspect_missing_file": "Error: no existe el archivo {path} para inspeccionar.",
+        "inspect_read_error": "Error al leer {path}: {exc}",
+        "missing_url_arg": "Debes indicar 'url_or_key' salvo que uses --inspect-only.",
+        "error_prefix": "Error: {exc}",
+        "saved_summary": (
+            "JSON guardado en {path} "
+            "(moneda: {currency}, participantes: {members}, registros: {entries})."
+        ),
+    },
+    "en": {
+        "empty_url_or_key": "The Tricount URL or public key cannot be empty.",
+        "no_key_in_url": "No public key found in URL: {url_or_key!r}",
+        "invalid_key": "Invalid Tricount public key: {url_or_key!r}",
+        "url_missing_key": "The URL does not contain the Tricount public key: {url_or_key!r}",
+        "timeout": "Connection timed out while contacting {url}.",
+        "connection_error": "Could not connect to the Tricount API ({url}): {exc}",
+        "network_error": "Network error while querying {url}: {exc}",
+        "http_no_detail": "HTTP error with no details",
+        "http_error": "The Tricount API returned HTTP {status_code}: {detail}",
+        "invalid_json": "Invalid JSON response from {url} (expected a JSON object).",
+        "missing_session_fields": (
+            "Could not retrieve Token.token or UserPerson.id from /v1/session-registry-installation."
+        ),
+        "registry_not_found": "No Tricount found for public key {public_key!r}.",
+        "cli_desc": "Download raw JSON from a public Tricount and inspect its schema.",
+        "help_url_or_key": "Public Tricount URL (https://tricount.com/<KEY>) or public key.",
+        "help_output": "Destination path for the raw JSON file (default: {default}).",
+        "help_timeout": "HTTP read timeout in seconds (default: 30).",
+        "help_user_agent": (
+            "Custom User-Agent header (also supports the TRICOUNT_USER_AGENT environment variable)."
+        ),
+        "help_inspect": "Print an anonymized JSON schema summary after downloading.",
+        "help_inspect_only": "Inspect the existing JSON file at --output without calling the API.",
+        "help_lang": "Language for CLI output and error messages: es or en (default: es).",
+        "inspect_missing_file": "Error: file {path} does not exist to inspect.",
+        "inspect_read_error": "Error reading {path}: {exc}",
+        "missing_url_arg": "You must provide 'url_or_key' unless using --inspect-only.",
+        "error_prefix": "Error: {exc}",
+        "saved_summary": (
+            "JSON saved to {path} "
+            "(currency: {currency}, participants: {members}, entries: {entries})."
+        ),
+    },
+}
+
+
+def _msg(lang: str | None, key: str, **kwargs: Any) -> str:
+    """Format a localized fetcher message."""
+    resolved = normalize_lang(lang)
+    template = _MESSAGES[resolved][key]
+    return template.format(**kwargs) if kwargs else template
+
+
+def _detect_cli_lang(argv: list[str] | None) -> Language:
+    """Pre-parse --lang from argv so argparse help text matches the chosen locale."""
+    args_list = sys.argv[1:] if argv is None else list(argv)
+    detected: Language = DEFAULT_LANG
+    for idx, token in enumerate(args_list):
+        if token == "--":
+            break
+        raw_value: str | None = None
+        if token == "--lang" and idx + 1 < len(args_list):
+            raw_value = args_list[idx + 1]
+        elif token.startswith("--lang="):
+            raw_value = token.split("=", 1)[1]
+        if raw_value is not None:
+            try:
+                detected = normalize_lang(raw_value)
+            except ValueError:
+                detected = DEFAULT_LANG
+    return detected
+
 
 class TricountFetchError(RuntimeError):
     """Base error raised when downloading or inspecting a Tricount."""
@@ -71,11 +171,12 @@ class TricountAPIError(TricountFetchError):
         self.api_messages: list[str] = list(api_messages or [])
 
 
-def extract_public_key(url_or_key: str) -> str:
+def extract_public_key(url_or_key: str, *, lang: str | None = DEFAULT_LANG) -> str:
     """Extract the public key from a shared Tricount URL or validate a direct key."""
+    resolved_lang = normalize_lang(lang)
     raw = url_or_key.strip()
     if not raw:
-        raise ValueError("La URL o clave pública de Tricount no puede estar vacía.")
+        raise ValueError(_msg(resolved_lang, "empty_url_or_key"))
 
     looks_like_url = (
         raw.startswith(("http://", "https://"))
@@ -97,16 +198,16 @@ def extract_public_key(url_or_key: str) -> str:
             segments = [seg.strip() for seg in parsed.path.split("/") if seg.strip()]
             if not segments:
                 raise ValueError(
-                    f"No se encontró ninguna clave pública en la URL: {url_or_key!r}"
+                    _msg(resolved_lang, "no_key_in_url", url_or_key=url_or_key)
                 )
             candidate = segments[-1]
 
     if not candidate or any(ch.isspace() for ch in candidate):
-        raise ValueError(f"Clave pública de Tricount inválida: {url_or_key!r}")
+        raise ValueError(_msg(resolved_lang, "invalid_key", url_or_key=url_or_key))
 
     if candidate.lower() in _RESERVED_PATH_SEGMENTS:
         raise ValueError(
-            f"La URL no contiene la clave pública del Tricount: {url_or_key!r}"
+            _msg(resolved_lang, "url_missing_key", url_or_key=url_or_key)
         )
 
     return candidate
@@ -173,8 +274,10 @@ def _request_json(
     timeout: float | tuple[float, float],
     params: dict[str, Any] | None = None,
     json_body: dict[str, Any] | None = None,
+    lang: str | None = DEFAULT_LANG,
 ) -> dict[str, Any]:
     """Execute an HTTP request and return the validated JSON body."""
+    resolved_lang = normalize_lang(lang)
     try:
         response = session.request(
             method=method,
@@ -186,15 +289,15 @@ def _request_json(
         )
     except requests.Timeout as exc:
         raise TricountFetchError(
-            f"Tiempo de espera agotado al conectar con {url}."
+            _msg(resolved_lang, "timeout", url=url)
         ) from exc
     except requests.ConnectionError as exc:
         raise TricountFetchError(
-            f"No se pudo conectar con la API de Tricount ({url}): {exc}"
+            _msg(resolved_lang, "connection_error", url=url, exc=exc)
         ) from exc
     except requests.RequestException as exc:
         raise TricountFetchError(
-            f"Error de red al consultar {url}: {exc}"
+            _msg(resolved_lang, "network_error", url=url, exc=exc)
         ) from exc
 
     parsed_payload: Any = None
@@ -209,16 +312,21 @@ def _request_json(
             detail = "; ".join(api_messages)
         else:
             text_snippet = (getattr(response, "text", "") or "").strip()[:300]
-            detail = text_snippet or "Error HTTP sin detalle"
+            detail = text_snippet or _msg(resolved_lang, "http_no_detail")
         raise TricountAPIError(
-            f"La API de Tricount devolvió HTTP {response.status_code}: {detail}",
+            _msg(
+                resolved_lang,
+                "http_error",
+                status_code=response.status_code,
+                detail=detail,
+            ),
             status_code=response.status_code,
             api_messages=api_messages,
         )
 
     if not isinstance(parsed_payload, dict):
         raise TricountAPIError(
-            f"Respuesta JSON inválida desde {url} (se esperaba un objeto JSON).",
+            _msg(resolved_lang, "invalid_json", url=url),
             status_code=response.status_code,
         )
 
@@ -231,8 +339,10 @@ def _create_anonymous_session(
     timeout: float | tuple[float, float],
     *,
     user_agent: str | None = None,
+    lang: str | None = DEFAULT_LANG,
 ) -> tuple[str, int, str]:
     """Register an anonymous installation and return (session_token, user_id, user_agent)."""
+    resolved_lang = normalize_lang(lang)
     explicit_ua = (
         user_agent.strip()
         if isinstance(user_agent, str) and user_agent.strip()
@@ -257,6 +367,7 @@ def _create_anonymous_session(
                 headers=_build_headers(app_installation_id, user_agent=candidate_ua),
                 timeout=timeout,
                 json_body=payload,
+                lang=resolved_lang,
             )
             accepted_ua = candidate_ua
             break
@@ -286,7 +397,7 @@ def _create_anonymous_session(
 
     if not session_token or user_id is None:
         raise TricountAPIError(
-            "No se pudo obtener Token.token o UserPerson.id en /v1/session-registry-installation."
+            _msg(resolved_lang, "missing_session_fields")
         )
 
     return session_token, user_id, accepted_ua
@@ -360,8 +471,10 @@ def _fetch_registry_with_pagination(
     session_token: str,
     timeout: float | tuple[float, float],
     user_agent: str = USER_AGENT,
+    lang: str | None = DEFAULT_LANG,
 ) -> dict[str, Any]:
     """Fetch the primary registry following Pagination.older_url if present."""
+    resolved_lang = normalize_lang(lang)
     initial_url = f"{BASE_URL}/v1/user/{user_id}/registry"
     base_payload = _request_json(
         session,
@@ -374,12 +487,13 @@ def _fetch_registry_with_pagination(
         ),
         timeout=timeout,
         params={"public_identifier_token": public_key},
+        lang=resolved_lang,
     )
 
     primary_registry = _find_registry_object(base_payload)
     if primary_registry is None:
         raise TricountAPIError(
-            f"No se encontró ningún Tricount para la clave pública {public_key!r}."
+            _msg(resolved_lang, "registry_not_found", public_key=public_key)
         )
 
     entries = primary_registry.get("all_registry_entry")
@@ -424,6 +538,7 @@ def _fetch_registry_with_pagination(
                 user_agent=user_agent,
             ),
             timeout=timeout,
+            lang=resolved_lang,
         )
         page_registry = _find_registry_object(page_payload)
         if page_registry is not None:
@@ -453,6 +568,7 @@ def _fetch_registry_with_pagination(
             session_token=session_token,
             timeout=timeout,
             user_agent=user_agent,
+            lang=resolved_lang,
         )
         if extra_entries:
             merged_entries = _merge_entries(
@@ -475,8 +591,10 @@ def _fetch_registry_entries_fallback(
     session_token: str,
     timeout: float | tuple[float, float],
     user_agent: str = USER_AGENT,
+    lang: str | None = DEFAULT_LANG,
 ) -> list[Any]:
     """Query /registry-entry if the anonymous session has access; ignore 400-405."""
+    resolved_lang = normalize_lang(lang)
     entry_url = f"{BASE_URL}/v1/user/{user_id}/registry/{registry_id}/registry-entry"
     try:
         payload = _request_json(
@@ -493,6 +611,7 @@ def _fetch_registry_entries_fallback(
                 "count": REGISTRY_ENTRY_PAGE_SIZE,
                 "public_identifier_token": public_key,
             },
+            lang=resolved_lang,
         )
     except TricountAPIError as exc:
         if exc.status_code in _OPTIONAL_PAGINATION_IGNORED_STATUSES:
@@ -535,6 +654,7 @@ def _fetch_registry_entries_fallback(
                 user_agent=user_agent,
             ),
             timeout=timeout,
+            lang=resolved_lang,
         )
         collected.extend(_extract_page_items(page_payload))
         page_pagination = page_payload.get("Pagination")
@@ -553,9 +673,11 @@ def fetch_tricount_data(
     *,
     timeout: float | tuple[float, float] = DEFAULT_TIMEOUT,
     user_agent: str | None = None,
+    lang: str | None = DEFAULT_LANG,
 ) -> dict[str, Any]:
     """Download raw JSON for a public Tricount and save it to output_path."""
-    public_key = extract_public_key(url_or_key)
+    resolved_lang = normalize_lang(lang)
+    public_key = extract_public_key(url_or_key, lang=resolved_lang)
     target_path = Path(output_path)
     app_installation_id = str(uuid.uuid4())
 
@@ -565,6 +687,7 @@ def fetch_tricount_data(
             app_installation_id,
             timeout,
             user_agent=user_agent,
+            lang=resolved_lang,
         )
         raw_data = _fetch_registry_with_pagination(
             session,
@@ -574,6 +697,7 @@ def fetch_tricount_data(
             session_token=session_token,
             timeout=timeout,
             user_agent=accepted_user_agent,
+            lang=resolved_lang,
         )
 
     target_path.parent.mkdir(parents=True, exist_ok=True)
@@ -734,68 +858,80 @@ def summarize_schema(raw_data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _build_arg_parser() -> argparse.ArgumentParser:
+def _build_arg_parser(lang: str | None = DEFAULT_LANG) -> argparse.ArgumentParser:
+    resolved_lang = normalize_lang(lang)
     parser = argparse.ArgumentParser(
-        description="Descarga el JSON crudo de un Tricount público e inspecciona su esquema."
+        description=_msg(resolved_lang, "cli_desc")
     )
     parser.add_argument(
         "url_or_key",
         nargs="?",
-        help="URL pública de Tricount (https://tricount.com/<CLAVE>) o clave pública.",
+        help=_msg(resolved_lang, "help_url_or_key"),
     )
     parser.add_argument(
         "-o",
         "--output",
         type=Path,
         default=DEFAULT_OUTPUT_PATH,
-        help=f"Ruta donde guardar el JSON crudo (por defecto: {DEFAULT_OUTPUT_PATH}).",
+        help=_msg(resolved_lang, "help_output", default=DEFAULT_OUTPUT_PATH),
     )
     parser.add_argument(
         "--timeout",
         type=float,
         default=30.0,
-        help="Timeout de lectura HTTP en segundos (por defecto: 30).",
+        help=_msg(resolved_lang, "help_timeout"),
     )
     parser.add_argument(
         "--user-agent",
         default=None,
-        help="Cabecera User-Agent personalizada (también admite la variable de entorno TRICOUNT_USER_AGENT).",
+        help=_msg(resolved_lang, "help_user_agent"),
     )
     parser.add_argument(
         "--inspect",
         action="store_true",
-        help="Muestra un resumen anonimizado del esquema JSON tras descargar.",
+        help=_msg(resolved_lang, "help_inspect"),
     )
     parser.add_argument(
         "--inspect-only",
         action="store_true",
-        help="Inspecciona el JSON existente en --output sin llamar a la API.",
+        help=_msg(resolved_lang, "help_inspect_only"),
+    )
+    parser.add_argument(
+        "--lang",
+        choices=SUPPORTED_LANGUAGES,
+        default=DEFAULT_LANG,
+        help=_msg(resolved_lang, "help_lang"),
     )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for fetch_tricount."""
-    parser = _build_arg_parser()
+    detected_lang = _detect_cli_lang(argv)
+    parser = _build_arg_parser(lang=detected_lang)
     args = parser.parse_args(argv)
+    resolved_lang = normalize_lang(args.lang)
 
     if args.inspect_only:
         if not args.output.exists():
             print(
-                f"Error: no existe el archivo {args.output} para inspeccionar.",
+                _msg(resolved_lang, "inspect_missing_file", path=args.output),
                 file=sys.stderr,
             )
             return 1
         try:
             raw_data = json.loads(args.output.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            print(f"Error al leer {args.output}: {exc}", file=sys.stderr)
+            print(
+                _msg(resolved_lang, "inspect_read_error", path=args.output, exc=exc),
+                file=sys.stderr,
+            )
             return 1
         print(json.dumps(summarize_schema(raw_data), indent=2, ensure_ascii=False))
         return 0
 
     if not args.url_or_key:
-        parser.error("Debes indicar 'url_or_key' salvo que uses --inspect-only.")
+        parser.error(_msg(resolved_lang, "missing_url_arg"))
 
     try:
         raw_data = fetch_tricount_data(
@@ -803,9 +939,10 @@ def main(argv: list[str] | None = None) -> int:
             args.output,
             timeout=(10.0, args.timeout),
             user_agent=args.user_agent,
+            lang=resolved_lang,
         )
     except (ValueError, TricountFetchError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        print(_msg(resolved_lang, "error_prefix", exc=exc), file=sys.stderr)
         return 1
 
     registry = _find_registry_object(raw_data) or {}
@@ -816,8 +953,14 @@ def main(argv: list[str] | None = None) -> int:
     entry_count = len(entries) if isinstance(entries, list) else 0
 
     print(
-        f"JSON guardado en {args.output} "
-        f"(moneda: {currency}, participantes: {member_count}, registros: {entry_count})."
+        _msg(
+            resolved_lang,
+            "saved_summary",
+            path=args.output,
+            currency=currency,
+            members=member_count,
+            entries=entry_count,
+        )
     )
     if args.inspect:
         print(json.dumps(summarize_schema(raw_data), indent=2, ensure_ascii=False))

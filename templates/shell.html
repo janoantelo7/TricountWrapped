@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es" data-theme="{{ theme_id }}">
+<html lang="{{ lang }}" data-theme="{{ theme_id }}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
@@ -19,8 +19,8 @@
         id="btn-stage-prev"
         type="button"
         class="stage-nav-btn stage-nav-prev"
-        aria-label="Historia anterior"
-        title="Anterior (←)"
+        aria-label="{{ t.prev_story }}"
+        title="{{ t.prev_title }}"
       >
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
           <polyline points="15 18 9 12 15 6"></polyline>
@@ -33,14 +33,14 @@
         data-theme="{{ theme_id }}"
         data-active-slide="0"
         role="region"
-        aria-roledescription="carrusel de historias"
-        aria-label="Resumen Tricount Wrapped"
+        aria-roledescription="{{ t.story_carousel }}"
+        aria-label="{{ t.wrapped_summary }}"
       >
         {% block theme_stage_overlays %}{% endblock %}
 
         <!-- Shared top HUD (adapts polarity between light & dark slides) -->
         <header class="story-header">
-          <div id="progress-bars" class="progress-bars" role="tablist" aria-label="Progreso de historias"></div>
+          <div id="progress-bars" class="progress-bars" role="tablist" aria-label="{{ t.story_progress }}"></div>
           <div class="header-meta-row">
             <div class="header-brand">
               <span class="header-dot" aria-hidden="true"></span>
@@ -51,8 +51,8 @@
                 id="btn-prev"
                 type="button"
                 class="icon-btn"
-                aria-label="Historia anterior"
-                title="Anterior (←)"
+                aria-label="{{ t.prev_story }}"
+                title="{{ t.prev_title }}"
               >
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
                   <polyline points="15 18 9 12 15 6"></polyline>
@@ -62,9 +62,9 @@
                 id="btn-pause"
                 type="button"
                 class="icon-btn"
-                aria-label="Pausar reproducción"
+                aria-label="{{ t.pause_playback }}"
                 aria-pressed="false"
-                title="Pausar / Reanudar (Espacio)"
+                title="{{ t.pause_title }}"
               >
                 <svg id="icon-pause" viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
                   <rect x="6" y="5" width="3.5" height="14"></rect>
@@ -78,8 +78,8 @@
                 id="btn-next"
                 type="button"
                 class="icon-btn"
-                aria-label="Siguiente historia"
-                title="Siguiente (→)"
+                aria-label="{{ t.next_story }}"
+                title="{{ t.next_title }}"
               >
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
                   <polyline points="9 18 15 12 9 6"></polyline>
@@ -89,9 +89,9 @@
                 id="btn-sound"
                 type="button"
                 class="icon-btn sound-btn"
-                aria-label="Activar sonido"
+                aria-label="{{ t.enable_sound }}"
                 aria-pressed="false"
-                title="Sonido (M)"
+                title="{{ t.sound_title }}"
               >
                 <svg id="icon-sound-on" class="is-hidden" viewBox="0 0 24 24" width="14" height="14" fill="none" aria-hidden="true">
                   <polygon points="3 9.5 7.5 9.5 13 5 13 19 7.5 14.5 3 14.5" fill="currentColor"></polygon>
@@ -108,9 +108,9 @@
                 id="btn-chapters"
                 type="button"
                 class="icon-btn"
-                aria-label="Índice de capítulos"
+                aria-label="{{ t.chapter_index }}"
                 aria-expanded="false"
-                title="Capítulos"
+                title="{{ t.chapters_title }}"
               >
                 <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
                   <rect x="4" y="4" width="6.5" height="6.5"></rect>
@@ -124,13 +124,13 @@
         </header>
 
         <!-- Shared Pause Status Pill (non-blocking indicator when paused/held) -->
-        <div id="pause-badge" class="pause-badge is-hidden" aria-live="polite" aria-hidden="true"><span>EN PAUSA</span></div>
+        <div id="pause-badge" class="pause-badge is-hidden" aria-live="polite" aria-hidden="true"><span>{{ t.paused_badge }}</span></div>
 
         <!-- Shared Chapter Index Drawer -->
-        <div id="chapter-drawer" class="chapter-drawer is-hidden" data-interactive="true" role="dialog" aria-label="Índice de historias">
+        <div id="chapter-drawer" class="chapter-drawer is-hidden" data-interactive="true" role="dialog" aria-label="{{ t.story_index }}">
           <div class="chapter-drawer-head">
-            <span id="chapter-drawer-kicker" class="chapter-drawer-kicker">ÍNDICE</span>
-            <button id="btn-close-chapters" type="button" class="chapter-close-btn" aria-label="Cerrar índice">Cerrar ×</button>
+            <span id="chapter-drawer-kicker" class="chapter-drawer-kicker">{{ t.index_kicker }}</span>
+            <button id="btn-close-chapters" type="button" class="chapter-close-btn" aria-label="{{ t.close_index }}">{{ t.close_index_btn }}</button>
           </div>
           <ol id="chapter-list" class="chapter-list"></ol>
         </div>
@@ -149,9 +149,9 @@
                 <polyline points="7 10 12 15 17 10"></polyline>
                 <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
-              <span id="btn-download-label">{% block theme_footer_download_label %}Guardar resumen PNG{% endblock %}</span>
+              <span id="btn-download-label">{% block theme_footer_download_label %}{{ t.default_download_png }}{% endblock %}</span>
             </button>
-            <button type="button" id="btn-share-png" class="share-btn is-hidden" aria-label="Compartir imagen PNG" title="Compartir">
+            <button type="button" id="btn-share-png" class="share-btn is-hidden" aria-label="{{ t.share_png_aria }}" title="{{ t.share_title }}">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
                 <circle cx="18" cy="5" r="2.5"></circle>
                 <circle cx="6" cy="12" r="2.5"></circle>
@@ -159,10 +159,10 @@
                 <line x1="8.2" y1="10.8" x2="15.8" y2="6.2"></line>
                 <line x1="8.2" y1="13.2" x2="15.8" y2="17.8"></line>
               </svg>
-              <span id="btn-share-label">Compartir</span>
+              <span id="btn-share-label">{{ t.share_btn }}</span>
             </button>
-            <button type="button" id="btn-replay" class="replay-btn" title="Volver al principio">
-              Repetir
+            <button type="button" id="btn-replay" class="replay-btn" title="{{ t.replay_title }}">
+              {{ t.replay_btn }}
             </button>
           </div>
         </footer>
@@ -172,8 +172,8 @@
         id="btn-stage-next"
         type="button"
         class="stage-nav-btn stage-nav-next"
-        aria-label="Siguiente historia"
-        title="Siguiente (→)"
+        aria-label="{{ t.next_story }}"
+        title="{{ t.next_title }}"
       >
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
           <polyline points="9 18 15 12 9 6"></polyline>
@@ -182,17 +182,18 @@
     </div>
 
     <p id="desktop-shortcuts-hint" class="desktop-shortcuts-hint" aria-hidden="true">
-      <span>← → Navegar</span>
+      <span>{{ t.hint_navigate }}</span>
       <span aria-hidden="true">·</span>
-      <span>Espacio / P Pausa</span>
+      <span>{{ t.hint_pause }}</span>
       <span aria-hidden="true">·</span>
-      <span>M Sonido</span>
+      <span>{{ t.hint_sound }}</span>
       <span aria-hidden="true">·</span>
-      <span>C Índice</span>
+      <span>{{ t.hint_index }}</span>
     </p>
   </main>
 
   <script id="wrapped-data" type="application/json">{{ report_json | safe }}</script>
+  <script id="wrapped-i18n" type="application/json">{{ shell_i18n_json | safe }}</script>
   {% if inline_vendor_js %}<script>{{ inline_vendor_js | safe }}</script>{% endif %}
   {% if inline_player_js %}<script>{{ inline_player_js | safe }}</script>{% endif %}
   {% if inline_theme_js %}<script>{{ inline_theme_js | safe }}</script>{% endif %}
