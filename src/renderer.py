@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from src import __version__
+from src.analytics import format_currency
+from src.i18n import DEFAULT_LANG, Language, normalize_lang
 
 DEFAULT_TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 DEFAULT_OUTPUT_PATH = Path("output/tricount_wrapped.html")
@@ -22,6 +25,121 @@ DEFAULT_THEME_CSS = "theme.css"
 DEFAULT_THEME_JS = "theme.js"
 SHELL_CSS_FILENAME = "shell.css"
 PLAYER_JS_FILENAME = "player.js"
+SHELL_I18N_FILENAME = "i18n.json"
+
+# Minimal Contract #5 fallback used when templates/i18n.json is absent (e.g., synthetic theme tests).
+_DEFAULT_SHELL_I18N: dict[Language, dict[str, Any]] = {
+    "es": {
+        "story_carousel": "carrusel de historias",
+        "wrapped_summary": "Resumen Tricount Wrapped",
+        "story_progress": "Progreso de historias",
+        "prev_story": "Historia anterior",
+        "prev_title": "Anterior (←)",
+        "next_story": "Siguiente historia",
+        "next_title": "Siguiente (→)",
+        "pause_playback": "Pausar reproducción",
+        "resume_playback": "Reanudar reproducción",
+        "pause_title": "Pausar / Reanudar (Espacio)",
+        "enable_sound": "Activar sonido",
+        "mute_sound": "Silenciar sonido",
+        "sound_title": "Sonido (M)",
+        "chapter_index": "Índice de capítulos",
+        "chapters_title": "Capítulos",
+        "paused_badge": "EN PAUSA",
+        "story_index": "Índice de historias",
+        "index_kicker": "ÍNDICE",
+        "close_index": "Cerrar índice",
+        "close_index_btn": "Cerrar ×",
+        "default_download_png": "Guardar resumen PNG",
+        "share_png_aria": "Compartir imagen PNG",
+        "share_title": "Compartir",
+        "share_btn": "Compartir",
+        "share_img_aria": "Compartir imagen",
+        "copy_png_aria": "Copiar imagen PNG al portapapeles",
+        "copy_btn": "Copiar",
+        "copy_img_aria": "Copiar imagen al portapapeles",
+        "replay_title": "Volver al principio",
+        "replay_btn": "Repetir",
+        "hint_navigate": "← → Navegar",
+        "hint_pause": "Espacio / P Pausa",
+        "hint_sound": "M Sonido",
+        "hint_index": "C Índice",
+        "chapter_story_singular": "Historia",
+        "chapter_story_plural": "Historias",
+        "chapter_story_prefix": "Historia",
+        "chapter_current": "Actual",
+        "chapter_go": "Ir",
+        "group_fallback": "El grupo",
+        "join_and": " y ",
+        "month_short": ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"],
+        "cal_title_prefix": "Mapa diario de",
+        "cal_active_day_singular": "día activo",
+        "cal_active_day_plural": "días activos",
+        "cal_active_total_suffix": "en total",
+        "cal_aria_prefix": "Calendario anual de gastos",
+        "cal_expense_singular": "gasto",
+        "cal_expense_plural": "gastos",
+        "cal_in_streak_suffix": "· en tu racha récord",
+        "persona_kicker": "PERSONALIDAD FINANCIERA",
+        "persona_fallback_title": "Vuestro Estilo Tricount",
+        "persona_code_aria": "Código financiero",
+    },
+    "en": {
+        "story_carousel": "story carousel",
+        "wrapped_summary": "Tricount Wrapped summary",
+        "story_progress": "Story progress",
+        "prev_story": "Previous story",
+        "prev_title": "Previous (←)",
+        "next_story": "Next story",
+        "next_title": "Next (→)",
+        "pause_playback": "Pause playback",
+        "resume_playback": "Resume playback",
+        "pause_title": "Pause / Resume (Space)",
+        "enable_sound": "Enable sound",
+        "mute_sound": "Mute sound",
+        "sound_title": "Sound (M)",
+        "chapter_index": "Chapter index",
+        "chapters_title": "Chapters",
+        "paused_badge": "PAUSED",
+        "story_index": "Story index",
+        "index_kicker": "INDEX",
+        "close_index": "Close index",
+        "close_index_btn": "Close ×",
+        "default_download_png": "Save summary PNG",
+        "share_png_aria": "Share PNG image",
+        "share_title": "Share",
+        "share_btn": "Share",
+        "share_img_aria": "Share image",
+        "copy_png_aria": "Copy PNG image to clipboard",
+        "copy_btn": "Copy",
+        "copy_img_aria": "Copy image to clipboard",
+        "replay_title": "Back to start",
+        "replay_btn": "Replay",
+        "hint_navigate": "← → Navigate",
+        "hint_pause": "Space / P Pause",
+        "hint_sound": "M Sound",
+        "hint_index": "C Index",
+        "chapter_story_singular": "Story",
+        "chapter_story_plural": "Stories",
+        "chapter_story_prefix": "Story",
+        "chapter_current": "Current",
+        "chapter_go": "Go",
+        "group_fallback": "The group",
+        "join_and": " and ",
+        "month_short": ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+        "cal_title_prefix": "Daily map for",
+        "cal_active_day_singular": "active day",
+        "cal_active_day_plural": "active days",
+        "cal_active_total_suffix": "total",
+        "cal_aria_prefix": "Annual expense calendar",
+        "cal_expense_singular": "expense",
+        "cal_expense_plural": "expenses",
+        "cal_in_streak_suffix": "· in your record streak",
+        "persona_kicker": "FINANCIAL PERSONALITY",
+        "persona_fallback_title": "Your Tricount Style",
+        "persona_code_aria": "Financial code",
+    },
+}
 
 # Legacy vendor load order kept for flat-directory fallback templates.
 VENDOR_JS_FILES: tuple[str, ...] = (
@@ -45,6 +163,15 @@ class ThemeManifest:
     js: str
     vendor_js: tuple[str, ...]
     directory: Path
+    description_i18n: dict[str, str] = field(default_factory=dict)
+
+    def get_description(self, lang: str | None = DEFAULT_LANG) -> str:
+        """Return the localized theme description with fallback to ``description``."""
+        resolved_lang = normalize_lang(lang)
+        localized = self.description_i18n.get(resolved_lang)
+        if localized:
+            return localized
+        return self.description
 
 
 def _resolve_within_directory(
@@ -66,6 +193,29 @@ def _resolve_within_directory(
             f"Path traversal is not allowed for '{field_name}': {relative_path!r}"
         )
     return resolved_target
+
+
+def _parse_i18n_string_map(
+    raw_value: Any,
+    *,
+    manifest_path: Path,
+    field_name: str,
+) -> dict[str, str]:
+    """Validate a JSON object mapping locale codes to strings."""
+    if not isinstance(raw_value, dict):
+        raise ValueError(
+            f"Theme manifest '{manifest_path}' field '{field_name}' must be a JSON object of strings."
+        )
+    parsed: dict[str, str] = {}
+    for key, val in raw_value.items():
+        if not isinstance(key, str) or not key.strip() or not isinstance(val, str):
+            raise ValueError(
+                f"Theme manifest '{manifest_path}' field '{field_name}' must map string locale codes to strings."
+            )
+        cleaned_val = val.strip()
+        if cleaned_val:
+            parsed[key.strip().lower()] = cleaned_val
+    return parsed
 
 
 def _parse_theme_manifest(theme_dir: Path) -> ThemeManifest:
@@ -103,13 +253,43 @@ def _parse_theme_manifest(theme_dir: Path) -> ThemeManifest:
     else:
         year = raw_year
 
+    description_i18n: dict[str, str] = {}
     raw_description = raw.get("description", "")
     if raw_description is None:
         description = ""
-    elif not isinstance(raw_description, str):
-        raise ValueError(f"Theme manifest '{manifest_path}' field 'description' must be a string.")
-    else:
+    elif isinstance(raw_description, str):
         description = raw_description.strip()
+    elif isinstance(raw_description, dict):
+        description_i18n.update(
+            _parse_i18n_string_map(
+                raw_description,
+                manifest_path=manifest_path,
+                field_name="description",
+            )
+        )
+        description = description_i18n.get(DEFAULT_LANG) or next(
+            iter(description_i18n.values()),
+            "",
+        )
+    else:
+        raise ValueError(
+            f"Theme manifest '{manifest_path}' field 'description' must be a string or object of strings."
+        )
+
+    raw_description_i18n = raw.get("description_i18n")
+    if raw_description_i18n is not None:
+        description_i18n.update(
+            _parse_i18n_string_map(
+                raw_description_i18n,
+                manifest_path=manifest_path,
+                field_name="description_i18n",
+            )
+        )
+        if not description:
+            description = description_i18n.get(DEFAULT_LANG) or next(
+                iter(description_i18n.values()),
+                "",
+            )
 
     raw_template = raw.get("template", DEFAULT_THEME_TEMPLATE)
     if not isinstance(raw_template, str) or not raw_template.strip():
@@ -165,6 +345,7 @@ def _parse_theme_manifest(theme_dir: Path) -> ThemeManifest:
         name=name,
         year=year,
         description=description,
+        description_i18n=description_i18n,
         template=template,
         css=css,
         js=js,
@@ -294,6 +475,32 @@ def _build_report_title(report_dict: dict[str, Any]) -> str:
     return f"{title} · Tricount Wrapped"
 
 
+def _load_shell_i18n(templates_path: Path, lang: Language) -> dict[str, Any]:
+    """Load shared shell UI translations from ``templates/i18n.json`` with safe defaults."""
+    defaults = dict(_DEFAULT_SHELL_I18N[lang])
+    i18n_path = templates_path / SHELL_I18N_FILENAME
+    if not i18n_path.is_file():
+        return defaults
+
+    try:
+        raw = json.loads(i18n_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON in shell i18n file '{i18n_path}': {exc}") from exc
+
+    if not isinstance(raw, dict):
+        raise ValueError(f"Shell i18n file '{i18n_path}' must contain a JSON object.")
+
+    locale_entries = raw.get(lang)
+    if not isinstance(locale_entries, dict):
+        raise ValueError(
+            f"Shell i18n file '{i18n_path}' must define a JSON object for locale {lang!r}."
+        )
+
+    merged = dict(defaults)
+    merged.update(locale_entries)
+    return merged
+
+
 def render_wrapped_html(
     report: Any,
     output_path: Path = DEFAULT_OUTPUT_PATH,
@@ -301,6 +508,7 @@ def render_wrapped_html(
     templates_dir: Path = DEFAULT_TEMPLATES_DIR,
     theme: str = DEFAULT_THEME,
     app_version: str = __version__,
+    lang: str | None = None,
 ) -> Path:
     """Render a self-contained HTML Wrapped story from a report object or dict.
 
@@ -313,15 +521,42 @@ def render_wrapped_html(
         templates_dir: Root templates directory.
         theme: Theme ID under ``<templates_dir>/themes/`` (default: ``2026-op-art``).
         app_version: Project version string embedded in metadata and the footer.
+        lang: Optional locale ('es' or 'en'). Defaults to ``meta.lang`` or 'es'.
+            Raises ``ValueError`` if explicitly provided and mismatched with
+            ``meta.lang`` so callers rebuild the report in the requested locale.
 
     Returns:
         The destination ``Path`` written on disk.
     """
     report_dict = _coerce_report_dict(report)
+    meta = report_dict.get("meta")
+    meta_lang = meta.get("lang") if isinstance(meta, dict) else None
+    if lang is not None:
+        resolved_lang = normalize_lang(lang)
+        if meta_lang is not None and str(meta_lang).strip() != "":
+            resolved_meta_lang = normalize_lang(str(meta_lang))
+            if resolved_lang != resolved_meta_lang:
+                raise ValueError(
+                    f"Language mismatch: render_wrapped_html received lang={resolved_lang!r} "
+                    f"but report meta.lang is {resolved_meta_lang!r}. "
+                    f"Rebuild the report with build_wrapped_report(..., lang={resolved_lang!r}) "
+                    "to avoid mixed-locale HTML output."
+                )
+    else:
+        resolved_lang = normalize_lang(meta_lang or DEFAULT_LANG)
+    currency = (
+        str(meta.get("currency") or "EUR").strip().upper() or "EUR"
+        if isinstance(meta, dict)
+        else "EUR"
+    )
+
     templates_path = Path(templates_dir)
     target_path = Path(output_path)
     report_json = _serialize_report_json(report_dict)
     report_title = _build_report_title(report_dict)
+    shell_i18n = _load_shell_i18n(templates_path, resolved_lang)
+    shell_i18n_json = _serialize_report_json(shell_i18n)
+    zero_currency = format_currency(Decimal("0.00"), currency, lang=resolved_lang)
 
     themes_dir = templates_path / "themes"
     legacy_base = templates_path / "base.html"
@@ -371,6 +606,10 @@ def render_wrapped_html(
             app_version=app_version,
             theme_id=manifest.id,
             theme_name=manifest.name,
+            lang=resolved_lang,
+            t=shell_i18n,
+            shell_i18n_json=shell_i18n_json,
+            zero_currency=zero_currency,
             inline_css=inline_css,
             inline_vendor_js=inline_vendor_js,
             inline_player_js=inline_player_js,
@@ -394,6 +633,10 @@ def render_wrapped_html(
             app_version=app_version,
             theme_id=theme,
             theme_name=theme,
+            lang=resolved_lang,
+            t=shell_i18n,
+            shell_i18n_json=shell_i18n_json,
+            zero_currency=zero_currency,
             inline_css=inline_css,
             inline_vendor_js=inline_vendor_js,
             inline_player_js="",

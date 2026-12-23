@@ -23,6 +23,7 @@ from src.fetch_tricount import (
     _create_anonymous_session,
     _fetch_registry_with_pagination,
     _generate_rsa_public_key_pem,
+    _request_json,
     extract_public_key,
     fetch_tricount_data,
     main,
@@ -597,6 +598,62 @@ class TestSummarizeSchemaPrivacyAndCli(unittest.TestCase):
                 missing_exit = main(["--inspect-only", "--output", str(missing_path)])
             self.assertEqual(missing_exit, 1)
             self.assertIn("no existe", err_buf.getvalue())
+
+    def test_cli_lang_en_help_and_missing_file_error(self) -> None:
+        """Verify --lang en localizes argparse help text and missing-file errors."""
+        help_buf = io.StringIO()
+        with redirect_stdout(help_buf), self.assertRaises(SystemExit) as ctx:
+            main(["--lang", "en", "--help"])
+        self.assertEqual(ctx.exception.code, 0)
+        help_text = help_buf.getvalue()
+        self.assertIn("Download raw JSON from a public Tricount", help_text)
+        self.assertIn("Inspect the existing JSON file", help_text)
+        self.assertNotIn("Descarga el JSON crudo", help_text)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            missing_path = Path(tmp_dir) / "missing.json"
+            err_buf = io.StringIO()
+            with redirect_stderr(err_buf):
+                exit_code = main(["--inspect-only", "--lang", "en", "--output", str(missing_path)])
+            self.assertEqual(exit_code, 1)
+            self.assertIn("does not exist", err_buf.getvalue())
+            self.assertNotIn("no existe", err_buf.getvalue())
+
+    def test_english_validation_and_http_error_messages(self) -> None:
+        """Verify extract_public_key and _request_json return English error text when lang='en'."""
+        with self.assertRaises(ValueError) as empty_ctx:
+            extract_public_key("   ", lang="en")
+        self.assertIn("cannot be empty", str(empty_ctx.exception))
+
+        with self.assertRaises(ValueError) as reserved_ctx:
+            extract_public_key("https://tricount.com/en/", lang="en")
+        self.assertIn("does not contain the Tricount public key", str(reserved_ctx.exception))
+
+        mock_session = MagicMock()
+        mock_session.request.return_value = _mock_response(status_code=502, text="")
+        with self.assertRaises(TricountAPIError) as api_ctx:
+            _request_json(
+                mock_session,
+                "GET",
+                f"{BASE_URL}/v1/example",
+                headers={},
+                timeout=5.0,
+                lang="en",
+            )
+        self.assertIn("The Tricount API returned HTTP 502", str(api_ctx.exception))
+        self.assertIn("HTTP error with no details", str(api_ctx.exception))
+
+        mock_session.request.side_effect = requests.Timeout("timed out")
+        with self.assertRaises(TricountFetchError) as timeout_ctx:
+            _request_json(
+                mock_session,
+                "GET",
+                f"{BASE_URL}/v1/example",
+                headers={},
+                timeout=5.0,
+                lang="en",
+            )
+        self.assertIn("Connection timed out", str(timeout_ctx.exception))
 
 
 if __name__ == "__main__":

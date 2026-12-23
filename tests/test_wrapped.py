@@ -10,12 +10,14 @@ import sys
 import tempfile
 import tomllib
 import unittest
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
 from src import __version__, get_project_version
 from src.analytics import (
+    _CATEGORY_LABELS_BY_LANG,
+    _PERSONALITY_ARCHETYPES_BY_LANG,
     EXCLUSION_REASON_INACTIVE_STATUS,
     EXCLUSION_REASON_INCOME,
     EXCLUSION_REASON_OUTSIDE_PERIOD,
@@ -24,18 +26,26 @@ from src.analytics import (
     EXCLUSION_REASON_ZERO_AMOUNT,
     REPORT_SCHEMA_VERSION,
     EmptyPeriodError,
+    PayerStat,
     _build_monthly,
+    _build_rivalry_tagline,
+    _format_date_range,
+    _format_long_date,
+    _format_short_date,
     apply_aliases,
     build_wrapped_report,
     format_currency,
+    format_signed_currency,
     get_expense_exclusion_reason,
     is_valid_expense,
     load_aliases,
     normalize_description,
     resolve_expense_category,
 )
+from src.i18n import DEFAULT_LANG, SUPPORTED_LANGUAGES, normalize_lang
 from src.mock_data import generate_mock_tricount
 from src.models import (
+    SKIP_REASON_DESCRIPTIONS_ES,
     SKIP_REASON_INVALID_AMOUNT,
     SKIP_REASON_INVALID_DATE,
     SKIP_REASON_MALFORMED_ENTRY,
@@ -46,6 +56,7 @@ from src.models import (
     Participant,
     SkippedEntry,
     TricountData,
+    get_skip_reason_description,
     load_tricount_json,
     parse_tricount_json,
 )
@@ -770,8 +781,8 @@ class TestAnalytics(unittest.TestCase):
         payload = report.to_dict()
 
         # Schema version contract
-        self.assertEqual(REPORT_SCHEMA_VERSION, "1.2")
-        self.assertEqual(payload["meta"]["schema_version"], "1.2")
+        self.assertEqual(REPORT_SCHEMA_VERSION, "1.3")
+        self.assertEqual(payload["meta"]["schema_version"], "1.3")
 
         # Total: 0.10 + 0.20 + 3.50 + 4.50 + 65.00 + 320.00 + 240.00 + 54.00 + 70.00 + 100.00 = 857.30
         self.assertEqual(payload["totals"]["expense_count"], 10)
@@ -1518,7 +1529,7 @@ class TestAnalytics(unittest.TestCase):
             expenses=expenses,
         )
         payload = build_wrapped_report(data, year=2026).to_dict()
-        self.assertEqual(payload["meta"]["schema_version"], "1.2")
+        self.assertEqual(payload["meta"]["schema_version"], "1.3")
         self.assertEqual(payload["rivalry"]["top_by_count_id"], "p-freq")
         self.assertEqual(payload["rivalry"]["top_by_amount_id"], "p-big")
         self.assertEqual(payload["rivalry"]["top_by_count_name"], "Alex")
@@ -1987,7 +1998,7 @@ class TestMockAndRendererAndCli(unittest.TestCase):
 
         report = build_wrapped_report(mock_data, year=2026)
         payload = report.to_dict()
-        self.assertEqual(payload["meta"]["schema_version"], "1.2")
+        self.assertEqual(payload["meta"]["schema_version"], "1.3")
         self.assertEqual(payload["meta"]["year"], 2026)
         self.assertEqual(payload["monthly"]["peak_month"]["month"], 8)
         self.assertGreaterEqual(payload["habits"]["longest_streak"]["days"], 6)
@@ -3051,6 +3062,538 @@ class TestMockAndRendererAndCli(unittest.TestCase):
             with self.subTest(snippet=snippet):
                 with self.assertRaises(AssertionError):
                     self._assert_html_is_strictly_offline(f"<html><body>{snippet}</body></html>")
+
+
+class TestEnglishI18nBackend(unittest.TestCase):
+    """Verify bilingual ES/EN backend contracts, parity, formatting, and CLI localization."""
+
+    def test_normalize_lang_and_models_skip_and_participant_fallback(self) -> None:
+        """Verify normalize_lang validation and localized models fallbacks."""
+        self.assertEqual(DEFAULT_LANG, "es")
+        self.assertEqual(SUPPORTED_LANGUAGES, ("es", "en"))
+        self.assertEqual(normalize_lang(None), "es")
+        self.assertEqual(normalize_lang(" ES "), "es")
+        self.assertEqual(normalize_lang("En"), "en")
+        for bad in ("", "fr", "pt-BR", 123):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                normalize_lang(bad)  # type: ignore[arg-type]
+
+        self.assertEqual(
+            get_skip_reason_description(SKIP_REASON_MISSING_AMOUNT, lang="es"),
+            SKIP_REASON_DESCRIPTIONS_ES[SKIP_REASON_MISSING_AMOUNT],
+        )
+        self.assertEqual(
+            get_skip_reason_description(SKIP_REASON_MISSING_AMOUNT, lang="en"),
+            "missing amount.value",
+        )
+        self.assertEqual(
+            get_skip_reason_description("unknown_code", lang="en", fallback="custom"),
+            "custom",
+        )
+
+        # Missing alias.display_name uses localized participant fallback.
+        raw_payload = {
+            "Response": [
+                {
+                    "Registry": {
+                        "id": 99,
+                        "title": "Trip",
+                        "currency": "EUR",
+                        "memberships": [
+                            {"RegistryMembershipNonUser": {"uuid": "m-anon", "alias": {}}},
+                        ],
+                        "all_registry_entry": [
+                            {
+                                "RegistryEntry": {
+                                    "id": 1,
+                                    "uuid": "e-1",
+                                    "description": "Coffee",
+                                    "amount": {"value": "-4.00", "currency": "EUR"},
+                                    "date": "2026-02-01 09:00:00",
+                                    "membership_owned": {
+                                        "RegistryMembershipNonUser": {"uuid": "m-anon", "alias": {}}
+                                    },
+                                    "status": "ACTIVE",
+                                    "type": "MANUAL",
+                                    "type_transaction": "NORMAL",
+                                    "category": "FOOD_AND_DRINK",
+                                }
+                            }
+                        ],
+                    }
+                }
+            ]
+        }
+        parsed_es = parse_tricount_json(raw_payload)
+        parsed_en = parse_tricount_json(raw_payload, lang="en")
+        self.assertEqual(parsed_es.participants[0].name, "Participante")
+        self.assertEqual(parsed_en.participants[0].name, "Participant")
+        self.assertEqual(parsed_en.expenses[0].payer_name, "Participant")
+
+    def test_english_currency_and_signed_currency_formatting(self) -> None:
+        """Verify Contract #2 currency and signed-currency rules for EN and ES."""
+        self.assertEqual(format_currency(Decimal("1234.56"), "EUR", lang="en"), "€1,234.56")
+        self.assertEqual(format_currency(Decimal("-12.50"), "EUR", lang="en"), "-€12.50")
+        self.assertEqual(format_signed_currency(Decimal("12.50"), "EUR", lang="en"), "+€12.50")
+        self.assertEqual(format_signed_currency(Decimal("-12.50"), "EUR", lang="en"), "-€12.50")
+        self.assertEqual(format_signed_currency(Decimal("-0.001"), "EUR", lang="en"), "€0.00")
+        self.assertEqual(format_currency(Decimal("0.85"), "USD", lang="en"), "$0.85")
+        self.assertEqual(format_currency(Decimal("42.00"), "GBP", lang="en"), "£42.00")
+        self.assertEqual(format_currency(Decimal("1200.00"), "JPY", lang="en"), "¥1,200.00")
+        self.assertEqual(format_currency(Decimal("100.5"), "CHF", lang="en"), "CHF 100.50")
+        self.assertEqual(format_currency(Decimal("-12.50"), "CHF", lang="en"), "-CHF 12.50")
+        self.assertEqual(format_signed_currency(Decimal("12.50"), "CHF", lang="en"), "+CHF 12.50")
+        # ES backward compatibility
+        self.assertEqual(format_currency(Decimal("1234.56"), "EUR", lang="es"), "1.234,56 €")
+        self.assertEqual(format_signed_currency(Decimal("12.50"), "EUR", lang="es"), "+12,50 €")
+        self.assertEqual(format_currency(Decimal("100.5"), "CHF", lang="es"), "100,50 CHF")
+
+    def test_english_dates_ranges_and_weekdays(self) -> None:
+        """Verify Contract #7 date, range, and Monday-first weekday labels in EN."""
+        self.assertEqual(_format_short_date(date(2026, 1, 4), lang="en"), "Jan 4, 2026")
+        self.assertEqual(_format_long_date(date(2026, 1, 4), lang="en"), "January 4, 2026")
+        self.assertEqual(
+            _format_date_range(date(2026, 8, 10), date(2026, 8, 10), lang="en"),
+            "Aug 10, 2026",
+        )
+        self.assertEqual(
+            _format_date_range(date(2026, 8, 10), date(2026, 8, 15), lang="en"),
+            "Aug 10–15, 2026",
+        )
+        self.assertEqual(
+            _format_date_range(date(2026, 8, 10), date(2026, 9, 2), lang="en"),
+            "Aug 10 – Sep 2, 2026",
+        )
+        self.assertEqual(
+            _format_date_range(date(2025, 12, 28), date(2026, 1, 3), lang="en"),
+            "Dec 28, 2025 – Jan 3, 2026",
+        )
+        # Check ES unchanged
+        self.assertEqual(_format_short_date(date(2026, 1, 4), lang="es"), "4 ene 2026")
+        self.assertEqual(
+            _format_date_range(date(2026, 8, 10), date(2026, 8, 15), lang="es"),
+            "10–15 ago 2026",
+        )
+
+    def test_english_categories_foodie_archetype_all_other_and_multi_year(self) -> None:
+        """Verify 37->21 category parity, EN Foodie detection, all-OTHER fallback, and multi-year months."""
+        es_cats = _CATEGORY_LABELS_BY_LANG["es"]
+        en_cats = _CATEGORY_LABELS_BY_LANG["en"]
+        self.assertEqual(set(es_cats.keys()), set(en_cats.keys()))
+        self.assertEqual(len(es_cats), 37)
+        self.assertEqual(len(set(es_cats.values())), 21)
+        self.assertEqual(len(set(en_cats.values())), 21)
+
+        _, travel_en, _ = resolve_expense_category(
+            _make_expense(exp_id="1", category="TRAVEL"),
+            lang="en",
+        )
+        self.assertEqual(travel_en, "Accommodation")
+
+        # Standard food enum classifies as Foodie in EN; non-standard category_custom overrides it.
+        p1 = Participant(id="p1", name="Alex")
+        foodie_data = TricountData(
+            id="t-foodie",
+            title="Dinners",
+            currency="EUR",
+            emoji="🍜",
+            participants=(p1,),
+            expenses=(
+                _make_expense(
+                    exp_id="1",
+                    description="Ramen night",
+                    raw_amount="-20.00",
+                    date_str="2026-01-05 20:00:00",  # Monday so weekend rule does not mask fallback
+                    category="FOOD_AND_DRINK",
+                    category_custom=None,
+                ),
+            ),
+        )
+        foodie_en = build_wrapped_report(foodie_data, year=2026, lang="en")
+        self.assertEqual(foodie_en.summary.archetype_title, "Foodie Investors")
+        self.assertEqual(foodie_en.meta.lang, "en")
+        self.assertEqual(
+            [h.label for h in foodie_en.summary.highlights],
+            ["Total spent", "Peak month", "Top category", "Longest streak"],
+        )
+
+        override_data = TricountData(
+            id="t-foodie-override",
+            title="Overrides",
+            currency="EUR",
+            emoji="🍜",
+            participants=(p1,),
+            expenses=(
+                _make_expense(
+                    exp_id="1",
+                    description="Ramen night",
+                    raw_amount="-20.00",
+                    date_str="2026-01-05 20:00:00",  # Monday so weekend rule does not mask fallback
+                    category="FOOD_AND_DRINK",
+                    category_custom="Noodle spots",
+                ),
+            ),
+        )
+        override_en = build_wrapped_report(override_data, year=2026, lang="en")
+        self.assertEqual(override_en.summary.archetype_title, "Plan Partners")
+
+        # All-OTHER fallback in EN
+        other_data = TricountData(
+            id="t-other-en",
+            title="Misc",
+            currency="EUR",
+            emoji=None,
+            participants=(p1,),
+            expenses=(
+                _make_expense(exp_id="1", description="   ", raw_amount="-10.00", category="OTHER"),
+                _make_expense(exp_id="2", description="Thing", raw_amount="-5.00", category="GENERAL"),
+            ),
+        )
+        other_en = build_wrapped_report(other_data, year=2026, lang="en")
+        self.assertEqual(other_en.categories.by_amount[0].key, "other")
+        self.assertEqual(other_en.categories.by_amount[0].display_label, "Other")
+        assert other_en.first_expense is not None
+        self.assertEqual(other_en.first_expense.description, "No description")
+        self.assertEqual(other_en.first_expense.category_key, "other")
+        self.assertEqual(other_en.first_expense.category, "Other")
+
+        # Multi-year monthly EN labels + all-time period label
+        multi_data = TricountData(
+            id="t-multi-en",
+            title="History",
+            currency="EUR",
+            emoji=None,
+            participants=(p1,),
+            expenses=(
+                _make_expense(exp_id="1", raw_amount="-50.00", date_str="2024-01-10 10:00:00"),
+                _make_expense(exp_id="2", raw_amount="-80.00", date_str="2025-08-12 10:00:00"),
+            ),
+        )
+        multi_en = build_wrapped_report(multi_data, year="all", lang="en")
+        self.assertEqual(multi_en.meta.period_label, "All time")
+        self.assertEqual(multi_en.monthly.months[0].short_label, "Jan 24")
+        self.assertEqual(multi_en.monthly.months[0].label, "January 2024")
+        self.assertEqual(
+            [(wd.short_label, wd.label) for wd in multi_en.habits.weekdays],
+            [
+                ("Mo", "Monday"),
+                ("Tu", "Tuesday"),
+                ("We", "Wednesday"),
+                ("Th", "Thursday"),
+                ("Fr", "Friday"),
+                ("Sa", "Saturday"),
+                ("Su", "Sunday"),
+            ],
+        )
+
+    def test_english_rivalry_has_no_bizum_and_personality_labels_are_concise(self) -> None:
+        """Verify EN rivalry taglines omit 'Bizum' and personality labels obey Contract #4 bounds."""
+        p_a = PayerStat(
+            id="p1",
+            name="Alex",
+            count=5,
+            count_pct=Decimal("50.00"),
+            total=Decimal("100.00"),
+            total_formatted="€100.00",
+            total_pct=Decimal("50.00"),
+            avg_ticket=Decimal("20.00"),
+            avg_ticket_formatted="€20.00",
+        )
+        p_b = PayerStat(
+            id="p2",
+            name="Lucy",
+            count=5,
+            count_pct=Decimal("50.00"),
+            total=Decimal("100.00"),
+            total_formatted="€100.00",
+            total_pct=Decimal("50.00"),
+            avg_ticket=Decimal("20.00"),
+            avg_ticket_formatted="€20.00",
+        )
+        p_c = PayerStat(
+            id="p3",
+            name="Mark",
+            count=5,
+            count_pct=Decimal("33.33"),
+            total=Decimal("100.00"),
+            total_formatted="€100.00",
+            total_pct=Decimal("33.33"),
+            avg_ticket=Decimal("20.00"),
+            avg_ticket_formatted="€20.00",
+        )
+        for payers in ((p_a,), (p_a, p_b), (p_a, p_b, p_c)):
+            tagline = _build_rivalry_tagline(payers, payers[0], payers[0], lang="en")
+            self.assertNotIn("bizum", tagline.lower())
+
+        # All 16 archetypes exist in EN with matching keys and aura colors.
+        es_profiles = _PERSONALITY_ARCHETYPES_BY_LANG["es"]
+        en_profiles = _PERSONALITY_ARCHETYPES_BY_LANG["en"]
+        self.assertEqual(set(es_profiles.keys()), set(en_profiles.keys()))
+        self.assertEqual(len(en_profiles), 16)
+        for code, profile in en_profiles.items():
+            self.assertEqual(profile["key"], es_profiles[code]["key"])
+            self.assertEqual(profile["aura_colors"], es_profiles[code]["aura_colors"])
+            self.assertNotIn("you split", profile["solo_description"].lower())
+
+        # Check concise card (<=9) & pole (<=10) lengths for solo and couple reports.
+        for count in (1, 2, 3):
+            data = generate_mock_tricount(year=2026, seed=42, participants_count=count, lang="en")
+            report = build_wrapped_report(data, year=2026, lang="en")
+            assert report.personality is not None
+            self.assertRegex(report.personality.code, r"^[EC][FD][RP][GM]$")
+            for item in report.personality.legend:
+                self.assertLessEqual(len(item.label), 9, msg=f"Card label too long: {item.label}")
+            for trait in report.personality.traits:
+                self.assertLessEqual(len(trait.left_label), 10, msg=f"Pole label too long: {trait.left_label}")
+                self.assertLessEqual(len(trait.right_label), 10, msg=f"Pole label too long: {trait.right_label}")
+
+    def test_mock_es_en_exact_numeric_and_personality_parity(self) -> None:
+        """Verify ES and EN mock reports with seed=42 have identical Decimal math and personality codes."""
+        for count in (1, 2, 3):
+            with self.subTest(participants_count=count):
+                data_es = generate_mock_tricount(year=2026, seed=42, participants_count=count, lang="es")
+                data_en = generate_mock_tricount(year=2026, seed=42, participants_count=count, lang="en")
+
+                self.assertEqual(len(data_es.expenses), len(data_en.expenses))
+                self.assertEqual(
+                    [p.id for p in data_es.participants],
+                    [p.id for p in data_en.participants],
+                )
+                for exp_en in data_en.expenses:
+                    self.assertNotIn("bizum", exp_en.description.lower())
+
+                rep_es = build_wrapped_report(data_es, year=2026, lang="es")
+                rep_en = build_wrapped_report(data_en, year=2026, lang="en")
+
+                self.assertEqual(rep_es.totals.total_spent, rep_en.totals.total_spent)
+                self.assertEqual(rep_es.totals.expense_count, rep_en.totals.expense_count)
+                self.assertEqual(rep_es.totals.average_ticket, rep_en.totals.average_ticket)
+                self.assertEqual(rep_es.monthly.peak_month.key, rep_en.monthly.peak_month.key)
+                self.assertEqual(rep_es.habits.longest_streak.days, rep_en.habits.longest_streak.days)
+                self.assertEqual(
+                    rep_es.habits.longest_streak.start_date,
+                    rep_en.habits.longest_streak.start_date,
+                )
+                self.assertEqual(
+                    rep_es.habits.longest_streak.end_date,
+                    rep_en.habits.longest_streak.end_date,
+                )
+                assert rep_es.personality is not None and rep_en.personality is not None
+                self.assertEqual(rep_es.personality.code, rep_en.personality.code)
+                self.assertEqual(
+                    [p.total for p in rep_es.rivalry.payers],
+                    [p.total for p in rep_en.rivalry.payers],
+                )
+                self.assertEqual(
+                    [p.id for p in rep_es.rivalry.payers],
+                    [p.id for p in rep_en.rivalry.payers],
+                )
+                self.assertEqual(
+                    [b.net_balance for b in rep_es.balances.participants],
+                    [b.net_balance for b in rep_en.balances.participants],
+                )
+                self.assertNotIn("bizum", json.dumps(rep_en.to_dict()).lower())
+
+    def test_theme_manifest_description_i18n_and_renderer_context(self) -> None:
+        """Verify ThemeManifest supports legacy string, description_i18n, and dict descriptions."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            themes_dir = root / "themes"
+
+            # 1. Legacy string + description_i18n
+            t1 = themes_dir / "legacy-plus-i18n"
+            t1.mkdir(parents=True)
+            (t1 / "slides.html").write_text(
+                "{{ lang }}|{{ t.paused_badge }}|{{ zero_currency }}|{{ shell_i18n_json | safe }}",
+                encoding="utf-8",
+            )
+            (t1 / "theme.json").write_text(
+                json.dumps(
+                    {
+                        "id": "legacy-plus-i18n",
+                        "name": "Dual Theme",
+                        "description": "Texto ES",
+                        "description_i18n": {"es": "Texto ES", "en": "English text"},
+                        "template": "slides.html",
+                        "css": None,
+                        "js": None,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            m1 = load_theme_manifest("legacy-plus-i18n", templates_dir=root)
+            self.assertEqual(m1.description, "Texto ES")
+            self.assertEqual(m1.get_description("es"), "Texto ES")
+            self.assertEqual(m1.get_description("en"), "English text")
+
+            # 2. Dict description
+            t2 = themes_dir / "dict-desc"
+            t2.mkdir(parents=True)
+            (t2 / "slides.html").write_text("ok", encoding="utf-8")
+            (t2 / "theme.json").write_text(
+                json.dumps(
+                    {
+                        "id": "dict-desc",
+                        "name": "Dict Theme",
+                        "description": {"es": "Desc ES", "en": "Desc EN"},
+                        "template": "slides.html",
+                        "css": None,
+                        "js": None,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            m2 = load_theme_manifest("dict-desc", templates_dir=root)
+            self.assertEqual(m2.description, "Desc ES")
+            self.assertEqual(m2.get_description("en"), "Desc EN")
+
+            # 3. Renderer injects lang, t, shell_i18n_json, zero_currency (XSS-safe)
+            (root / "i18n.json").write_text(
+                json.dumps(
+                    {
+                        "es": {"paused_badge": "EN PAUSA"},
+                        "en": {"paused_badge": "PAUSED </script>"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            report_en = build_wrapped_report(
+                generate_mock_tricount(year=2026, seed=42, lang="en"),
+                year=2026,
+                lang="en",
+            )
+            out_path = root / "out.html"
+            render_wrapped_html(
+                report_en,
+                out_path,
+                templates_dir=root,
+                theme="legacy-plus-i18n",
+            )
+            rendered = out_path.read_text(encoding="utf-8")
+            self.assertTrue(rendered.startswith("en|PAUSED &lt;/script&gt;|€0.00|"))
+            self.assertIn("<\\/script>", rendered)
+
+            # 4. Invalid non-string value in description_i18n fails cleanly
+            t_bad = themes_dir / "bad-i18n"
+            t_bad.mkdir(parents=True)
+            (t_bad / "slides.html").write_text("ok", encoding="utf-8")
+            (t_bad / "theme.json").write_text(
+                json.dumps(
+                    {
+                        "id": "bad-i18n",
+                        "name": "Bad",
+                        "description": "ok",
+                        "description_i18n": {"en": 42},
+                        "template": "slides.html",
+                        "css": None,
+                        "js": None,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                load_theme_manifest("bad-i18n", templates_dir=root)
+
+    def test_cli_lang_en_help_list_themes_warnings_and_exclusions(self) -> None:
+        """Verify build_wrapped.py --lang en localizes help, theme listing, warnings, exclusions, and summary."""
+        help_proc = subprocess.run(
+            [sys.executable, "build_wrapped.py", "--lang", "en", "--help"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(help_proc.returncode, 0)
+        self.assertIn("Build a self-contained Tricount Wrapped HTML story", help_proc.stdout)
+        self.assertIn("Language for the Wrapped report and CLI output", help_proc.stdout)
+
+        list_es = subprocess.run(
+            [sys.executable, "build_wrapped.py", "--list-themes", "--lang", "es"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(list_es.returncode, 0)
+        self.assertIn("Temas disponibles:", list_es.stdout)
+        self.assertIn("[por defecto]", list_es.stdout)
+
+        list_en = subprocess.run(
+            [sys.executable, "build_wrapped.py", "--list-themes", "--lang", "en"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(list_en.returncode, 0)
+        self.assertIn("Available themes:", list_en.stdout)
+        self.assertIn("[default]", list_en.stdout)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            p1 = _make_membership("p1", "Alex")
+            missing_amount_entry = _make_entry(
+                2,
+                "u2",
+                "Broken",
+                "-1.00",
+                "2026-03-02 18:00:00",
+                p1,
+            )
+            del missing_amount_entry["RegistryEntry"]["amount"]
+            raw_payload = {
+                "Response": [
+                    {
+                        "Registry": {
+                            "id": 77,
+                            "title": "London Flat",
+                            "currency": "EUR",
+                            "memberships": [p1],
+                            "all_registry_entry": [
+                                _make_entry(1, "u1", "Pub", "-15.00", "2026-03-01 18:00:00", p1),
+                                missing_amount_entry,
+                                _make_entry(
+                                    3,
+                                    "u3",
+                                    "Settlement",
+                                    "-10.00",
+                                    "2026-03-03 18:00:00",
+                                    p1,
+                                    transaction_type="BALANCE",
+                                ),
+                            ],
+                        }
+                    }
+                ]
+            }
+            sample_json = tmp_path / "en_sample.json"
+            sample_json.write_text(json.dumps(raw_payload), encoding="utf-8")
+            out_html = tmp_path / "en_out.html"
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "build_wrapped.py",
+                    "--input",
+                    str(sample_json),
+                    "--year",
+                    "2026",
+                    "--lang",
+                    "en",
+                    "--output",
+                    str(out_html),
+                ],
+                cwd=PROJECT_ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertIn("Warning: entry #2 (id=2) skipped while parsing (missing amount.value).", proc.stderr)
+            self.assertIn("Wrapped report created:", proc.stdout)
+            self.assertIn("Total: €15.00", proc.stdout)
+            self.assertIn("Excluded entries summary (2):", proc.stdout)
+            self.assertIn("Entries missing amount (amount.value): 1", proc.stdout)
+            self.assertIn("Reimbursements / settlements (BALANCE): 1", proc.stdout)
 
 
 if __name__ == "__main__":

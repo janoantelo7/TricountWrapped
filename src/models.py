@@ -10,6 +10,19 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+try:
+    from src.i18n import (
+        DEFAULT_LANG,
+        SKIP_REASON_DESCRIPTIONS_BY_LANG,
+        normalize_lang,
+    )
+except ImportError:  # Direct script execution: uv run src/fetch_tricount.py
+    from i18n import (  # type: ignore[import-not-found,no-redef]
+        DEFAULT_LANG,
+        SKIP_REASON_DESCRIPTIONS_BY_LANG,
+        normalize_lang,
+    )
+
 logger = logging.getLogger(__name__)
 
 _DATETIME_FORMATS: tuple[str, ...] = (
@@ -24,13 +37,23 @@ SKIP_REASON_INVALID_AMOUNT = "invalid_amount"
 SKIP_REASON_MISSING_DATE = "missing_date"
 SKIP_REASON_INVALID_DATE = "invalid_date"
 
-SKIP_REASON_DESCRIPTIONS_ES: dict[str, str] = {
-    SKIP_REASON_MALFORMED_ENTRY: "entrada malformada o vacía",
-    SKIP_REASON_MISSING_AMOUNT: "falta amount.value",
-    SKIP_REASON_INVALID_AMOUNT: "amount.value inválido",
-    SKIP_REASON_MISSING_DATE: "falta date",
-    SKIP_REASON_INVALID_DATE: "date inválida",
+SKIP_REASON_DESCRIPTIONS_ES: dict[str, str] = SKIP_REASON_DESCRIPTIONS_BY_LANG["es"]
+
+_PARTICIPANT_FALLBACK_BY_LANG: dict[str, str] = {
+    "es": "Participante",
+    "en": "Participant",
 }
+
+
+def get_skip_reason_description(
+    reason: str,
+    lang: str | None = DEFAULT_LANG,
+    fallback: str | None = None,
+) -> str:
+    """Return a localized human-readable description for a parse skip reason."""
+    resolved_lang = normalize_lang(lang)
+    default_text = reason if fallback is None else fallback
+    return SKIP_REASON_DESCRIPTIONS_BY_LANG[resolved_lang].get(reason, default_text)
 
 
 @dataclass(frozen=True)
@@ -156,14 +179,18 @@ def _extract_participant_id(membership: dict[str, Any]) -> str:
     return ""
 
 
-def _extract_participant_name(membership: dict[str, Any]) -> str:
-    """Extract participant display name with 'Participante' fallback."""
+def _extract_participant_name(
+    membership: dict[str, Any],
+    lang: str | None = DEFAULT_LANG,
+) -> str:
+    """Extract participant display name with a localized fallback."""
+    resolved_lang = normalize_lang(lang)
     alias = membership.get("alias")
     if isinstance(alias, dict):
         display_name = alias.get("display_name")
         if isinstance(display_name, str) and display_name.strip():
             return display_name.strip()
-    return "Participante"
+    return _PARTICIPANT_FALLBACK_BY_LANG[resolved_lang]
 
 
 def _parse_datetime(value: Any) -> datetime | None:
@@ -281,8 +308,12 @@ def _record_skipped_entry(
         )
 
 
-def parse_tricount_json(raw_data: dict[str, Any]) -> TricountData:
+def parse_tricount_json(
+    raw_data: dict[str, Any],
+    lang: str | None = DEFAULT_LANG,
+) -> TricountData:
     """Parse a raw Tricount/bunq API JSON payload into a TricountData domain object."""
+    resolved_lang = normalize_lang(lang)
     registry = _find_registry(raw_data)
 
     raw_reg_id = registry.get("id")
@@ -318,7 +349,7 @@ def parse_tricount_json(raw_data: dict[str, Any]) -> TricountData:
             participant_id = _extract_participant_id(membership)
             if not participant_id:
                 continue
-            name = _extract_participant_name(membership)
+            name = _extract_participant_name(membership, lang=resolved_lang)
             status = str(membership.get("status") or "ACTIVE").strip() or "ACTIVE"
             if participant_id not in participants_by_id:
                 participants_by_id[participant_id] = Participant(
@@ -417,7 +448,7 @@ def parse_tricount_json(raw_data: dict[str, Any]) -> TricountData:
 
             owner = _unwrap_membership(entry.get("membership_owned"))
             payer_id = _extract_participant_id(owner)
-            owner_name = _extract_participant_name(owner)
+            owner_name = _extract_participant_name(owner, lang=resolved_lang)
             if payer_id in participants_by_id:
                 payer_name = participants_by_id[payer_id].name
             else:
@@ -478,9 +509,9 @@ def parse_tricount_json(raw_data: dict[str, Any]) -> TricountData:
     )
 
 
-def load_tricount_json(path: Path) -> TricountData:
+def load_tricount_json(path: Path, lang: str | None = DEFAULT_LANG) -> TricountData:
     """Load a raw Tricount JSON file from disk and parse it into TricountData."""
     file_path = Path(path)
     raw_text = file_path.read_text(encoding="utf-8")
     raw_data = json.loads(raw_text)
-    return parse_tricount_json(raw_data)
+    return parse_tricount_json(raw_data, lang=lang)

@@ -87,7 +87,7 @@
           <div class="slide-inner cover-layout">
             <div class="cover-issue-row anim-fade-up" style="--delay: 50ms;">
               <span class="issue-stamp" id="s1-period">TRICOUNT WRAPPED</span>
-              <span class="issue-code" id="s1-edition">EDICIÓN GRUPO</span>
+              <span class="issue-code" id="s1-edition">{% if lang == "en" %}GROUP EDITION{% else %}EDICIÓN GRUPO{% endif %}</span>
             </div>
 
             <div class="cover-centerpiece">
@@ -98,10 +98,10 @@
 
             <div class="cover-bottom anim-fade-up" style="--delay: 440ms;">
               <p class="cover-subtitle" id="s1-subtitle">
-                Vuestro año en tickets, cafés compartidos y cuentas claras.
+                {% if lang == "en" %}Your year in receipts, shared coffees, and clear tabs.{% else %}Vuestro año en tickets, cafés compartidos y cuentas claras.{% endif %}
               </p>
               <div class="cover-cue">
-                <span>TOCA PARA ABRIR</span>
+                <span>{% if lang == "en" %}TAP TO OPEN{% else %}TOCA PARA ABRIR{% endif %}</span>
                 <span class="cue-arrow" aria-hidden="true">→</span>
               </div>
             </div>
@@ -137,14 +137,14 @@
 
           <div class="slide-inner first-layout">
             <div class="slide-head-block">
-              <span id="s-first-kicker" class="slide-kicker kicker-vermilion anim-fade-up" style="--delay: 40ms;">02 / DONDE EMPEZÓ TODO</span>
-              <h2 id="s-first-heading" class="slide-heading anim-fade-up" style="--delay: 110ms;">El primer ticket</h2>
+              <span id="s-first-kicker" class="slide-kicker kicker-vermilion anim-fade-up" style="--delay: 40ms;">{% if lang == "en" %}02 / WHERE IT ALL BEGAN{% else %}02 / DONDE EMPEZÓ TODO{% endif %}</span>
+              <h2 id="s-first-heading" class="slide-heading anim-fade-up" style="--delay: 110ms;">{% if lang == "en" %}The first receipt{% else %}El primer ticket{% endif %}</h2>
               <p id="s-first-date" class="first-date-lead anim-fade-up" style="--delay: 170ms;"></p>
             </div>
 
             <div id="s-first-card" class="first-proof-slip anim-scale-snap" style="--delay: 230ms;">
               <div class="first-slip-header">
-                <span class="first-slip-stamp">PRUEBA #001</span>
+                <span class="first-slip-stamp">{% if lang == "en" %}EXHIBIT #001{% else %}PRUEBA #001{% endif %}</span>
                 <span id="s-first-day-tag" class="first-slip-day-tag tabular-nums"></span>
               </div>
 
@@ -200,21 +200,21 @@
           </div>
 
           <div class="slide-inner total-layout">
-            <span class="slide-kicker kicker-periwinkle anim-fade-up" id="s2-kicker" style="--delay: 40ms;">03 / ENTRE TODOS</span>
-            <p id="s2-lead" class="total-lead anim-fade-up" style="--delay: 110ms;">Este año movisteis juntos</p>
+            <span class="slide-kicker kicker-periwinkle anim-fade-up" id="s2-kicker" style="--delay: 40ms;">{% if lang == "en" %}03 / ALL TOGETHER{% else %}03 / ENTRE TODOS{% endif %}</span>
+            <p id="s2-lead" class="total-lead anim-fade-up" style="--delay: 110ms;">{% if lang == "en" %}This year you spent together{% else %}Este año movisteis juntos{% endif %}</p>
 
             <div class="giant-counter-block anim-scale-snap" style="--delay: 180ms;">
-              <div class="giant-counter tabular-nums" id="s2-counter">0,00 €</div>
+              <div class="giant-counter tabular-nums" id="s2-counter">{{ zero_currency }}</div>
             </div>
 
             <div class="ledger-pair anim-fade-up" style="--delay: 340ms;">
               <div class="ledger-cell">
-                <span class="ledger-label">GASTOS REGISTRADOS</span>
+                <span class="ledger-label">{% if lang == "en" %}LOGGED EXPENSES{% else %}GASTOS REGISTRADOS{% endif %}</span>
                 <strong class="ledger-value tabular-nums" id="s2-count">0</strong>
               </div>
               <div class="ledger-cell">
-                <span class="ledger-label">TICKET MEDIO</span>
-                <strong class="ledger-value tabular-nums" id="s2-avg">0,00 €</strong>
+                <span class="ledger-label">{% if lang == "en" %}AVG RECEIPT{% else %}TICKET MEDIO{% endif %}</span>
+                <strong class="ledger-value tabular-nums" id="s2-avg">{{ zero_currency }}</strong>
               </div>
             </div>
 
@@ -251,18 +251,18 @@
 
           <div class="slide-inner rivalry-layout">
             <div class="slide-head-block">
-              <span class="slide-kicker kicker-ink anim-fade-up" style="--delay: 40ms;">04 / EL GRAN DUELO</span>
-              <h2 class="slide-heading anim-fade-up" style="--delay: 110ms;">¿Quién pasa más la tarjeta?</h2>
+              <span class="slide-kicker kicker-ink anim-fade-up" style="--delay: 40ms;">{% if lang == "en" %}04 / THE BIG SHOWDOWN{% else %}04 / EL GRAN DUELO{% endif %}</span>
+              <h2 class="slide-heading anim-fade-up" style="--delay: 110ms;">{% if lang == "en" %}Who pulls out the card more?{% else %}¿Quién pasa más la tarjeta?{% endif %}</h2>
             </div>
 
             <!-- Suspense proof card before reveal -->
             <div id="s3-suspense" class="rivalry-suspense" aria-hidden="false">
               <div class="proof-suspense-card anim-scale-snap" style="--delay: 160ms;">
-                <span class="proof-tag">CUADRANDO CUENTAS</span>
+                <span class="proof-tag">{% if lang == "en" %}BALANCING THE BOOKS{% else %}CUADRANDO CUENTAS{% endif %}</span>
                 <div class="printer-dots" aria-hidden="true">
                   <span></span><span></span><span></span>
                 </div>
-                <p class="proof-copy">Repasando cada ronda y cada compra del súper…</p>
+                <p class="proof-copy">{% if lang == "en" %}Checking every round and every grocery run…{% else %}Repasando cada ronda y cada compra del súper…{% endif %}</p>
               </div>
             </div>
 
@@ -296,18 +296,18 @@
 
           <div class="slide-inner epic-layout">
             <div class="slide-head-block">
-              <span class="slide-kicker kicker-vermilion anim-fade-up" style="--delay: 40ms;">05 / EL GRAN CAPRICHO</span>
-              <h2 class="slide-heading anim-fade-up" style="--delay: 110ms;">El ticket que hizo temblar la cuenta</h2>
+              <span class="slide-kicker kicker-vermilion anim-fade-up" style="--delay: 40ms;">{% if lang == "en" %}05 / THE BIGGEST SPLURGE{% else %}05 / EL GRAN CAPRICHO{% endif %}</span>
+              <h2 class="slide-heading anim-fade-up" style="--delay: 110ms;">{% if lang == "en" %}The receipt that shook the account{% else %}El ticket que hizo temblar la cuenta{% endif %}</h2>
             </div>
 
             <!-- Suspense state -->
             <div id="s4-suspense" class="rivalry-suspense epic-suspense" aria-hidden="false">
               <div class="proof-suspense-card proof-suspense-dark anim-scale-snap" style="--delay: 160ms;">
-                <span class="proof-tag">BUSCANDO EL #01</span>
+                <span class="proof-tag">{% if lang == "en" %}FINDING #01{% else %}BUSCANDO EL #01{% endif %}</span>
                 <div class="printer-dots printer-dots-light" aria-hidden="true">
                   <span></span><span></span><span></span>
                 </div>
-                <p id="s4-suspense-copy" class="proof-copy">¿Dónde voló la cartera este año?</p>
+                <p id="s4-suspense-copy" class="proof-copy">{% if lang == "en" %}Where did the wallet fly this year?{% else %}¿Dónde voló la cartera este año?{% endif %}</p>
               </div>
             </div>
 
@@ -343,12 +343,12 @@
           </div>
 
           <div class="slide-inner micro-layout">
-            <span class="slide-kicker kicker-ink anim-fade-up" style="--delay: 40ms;">06 / EL MICRO-GASTO</span>
-            <h2 class="slide-heading anim-fade-up" style="--delay: 100ms;">Ni un céntimo sin apuntar</h2>
+            <span class="slide-kicker kicker-ink anim-fade-up" style="--delay: 40ms;">{% if lang == "en" %}06 / THE MICRO-EXPENSE{% else %}06 / EL MICRO-GASTO{% endif %}</span>
+            <h2 class="slide-heading anim-fade-up" style="--delay: 100ms;">{% if lang == "en" %}Not a cent left unlogged{% else %}Ni un céntimo sin apuntar{% endif %}</h2>
 
             <div class="micro-stage anim-scale-snap" style="--delay: 200ms;">
               <div class="micro-price-wrap">
-                <span class="micro-price tabular-nums" id="s5-micro-amount">0,00 €</span>
+                <span class="micro-price tabular-nums" id="s5-micro-amount">{{ zero_currency }}</span>
                 <!-- Hand-drawn organic vermilion pen circle around the tiny price -->
                 <svg class="micro-hand-circle" viewBox="0 0 280 120" preserveAspectRatio="none" aria-hidden="true">
                   <path
@@ -364,7 +364,7 @@
 
               <div class="micro-cutout anim-fade-up" style="--delay: 360ms;" id="s5-micro-desc"></div>
               <p class="micro-punchline anim-fade-up" style="--delay: 460ms;">
-                «La confianza ante todo.»
+                {% if lang == "en" %}“Trust comes first.”{% else %}«La confianza ante todo.»{% endif %}
               </p>
               <span class="micro-meta anim-fade-up" style="--delay: 540ms;" id="s5-micro-meta"></span>
             </div>
@@ -392,8 +392,8 @@
 
           <div class="slide-inner classics-layout">
             <div class="slide-head-block">
-              <span class="slide-kicker kicker-olive anim-fade-up" style="--delay: 40ms;">07 / EN QUÉ SE NOS VA</span>
-              <h2 class="slide-heading anim-fade-up" style="--delay: 110ms;">Vuestro ADN de gastos</h2>
+              <span class="slide-kicker kicker-olive anim-fade-up" style="--delay: 40ms;">{% if lang == "en" %}07 / WHERE IT ALL GOES{% else %}07 / EN QUÉ SE NOS VA{% endif %}</span>
+              <h2 id="s6-heading" class="slide-heading anim-fade-up" style="--delay: 110ms;">{% if lang == "en" %}Your spending DNA{% else %}Vuestro ADN de gastos{% endif %}</h2>
             </div>
 
             <ol id="s6-list" class="zine-list"></ol>
@@ -429,14 +429,14 @@
 
           <div class="slide-inner rhythm-layout">
             <div class="slide-head-block">
-              <span id="s7-kicker" class="slide-kicker kicker-vermilion anim-fade-up" style="--delay: 40ms;">08 / RITMO DEL AÑO</span>
-              <h2 class="slide-heading anim-fade-up" style="--delay: 110ms;" id="s7-heading">Mes a mes</h2>
+              <span id="s7-kicker" class="slide-kicker kicker-vermilion anim-fade-up" style="--delay: 40ms;">{% if lang == "en" %}08 / YEAR IN RHYTHM{% else %}08 / RITMO DEL AÑO{% endif %}</span>
+              <h2 class="slide-heading anim-fade-up" style="--delay: 110ms;" id="s7-heading">{% if lang == "en" %}Month by month{% else %}Mes a mes{% endif %}</h2>
             </div>
 
             <div id="s7-chart-wrap" class="editorial-chart-box anim-fade-up" style="--delay: 190ms;" data-interactive="true">
               <div class="chart-readout-row">
-                <div class="chart-readout" id="s7-tooltip">PULSA UN MES PARA VER EL DETALLE</div>
-                <span id="s7-scroll-hint" class="chart-scroll-hint is-hidden" aria-hidden="true">DESLIZA ↔</span>
+                <div class="chart-readout" id="s7-tooltip">{% if lang == "en" %}TAP A MONTH FOR DETAILS{% else %}PULSA UN MES PARA VER EL DETALLE{% endif %}</div>
+                <span id="s7-scroll-hint" class="chart-scroll-hint is-hidden" aria-hidden="true">{% if lang == "en" %}SWIPE ↔{% else %}DESLIZA ↔{% endif %}</span>
               </div>
               <div id="s7-svg-host" class="svg-host"></div>
             </div>
@@ -477,18 +477,18 @@
           <div class="slide-inner calendar-layout">
             <div class="cal-header-row">
               <div class="slide-head-block">
-                <span id="s-cal-kicker" class="slide-kicker kicker-periwinkle anim-fade-up" style="--delay: 40ms;">09 / CONSTANCIA DÍA A DÍA</span>
-                <h2 id="s-cal-heading" class="slide-heading cal-heading anim-fade-up" style="--delay: 100ms;">Vuestro mapa de actividad</h2>
+                <span id="s-cal-kicker" class="slide-kicker kicker-periwinkle anim-fade-up" style="--delay: 40ms;">{% if lang == "en" %}09 / DAILY CONSISTENCY{% else %}09 / CONSTANCIA DÍA A DÍA{% endif %}</span>
+                <h2 id="s-cal-heading" class="slide-heading cal-heading anim-fade-up" style="--delay: 100ms;">{% if lang == "en" %}Your activity map{% else %}Vuestro mapa de actividad{% endif %}</h2>
               </div>
 
               <div class="cal-kpi-pair anim-fade-up" style="--delay: 150ms;">
                 <div class="cal-kpi-cell">
                   <strong id="s-cal-active-days" class="cal-kpi-val tabular-nums">0</strong>
-                  <span class="cal-kpi-label">DÍAS ACTIVOS</span>
+                  <span class="cal-kpi-label">{% if lang == "en" %}ACTIVE DAYS{% else %}DÍAS ACTIVOS{% endif %}</span>
                 </div>
                 <div class="cal-kpi-cell is-streak-kpi">
                   <strong id="s-cal-streak-days" class="cal-kpi-val tabular-nums">0</strong>
-                  <span class="cal-kpi-label">DÍAS RACHA</span>
+                  <span class="cal-kpi-label">{% if lang == "en" %}STREAK DAYS{% else %}DÍAS RACHA{% endif %}</span>
                 </div>
               </div>
             </div>
@@ -498,14 +498,14 @@
             </div>
 
             <div class="cal-legend-row anim-fade-up" style="--delay: 340ms;">
-              <span class="cal-legend-label">MENOS</span>
+              <span class="cal-legend-label">{% if lang == "en" %}LESS{% else %}MENOS{% endif %}</span>
               <span class="cal-legend-swatch" data-level="0"></span>
               <span class="cal-legend-swatch" data-level="1"></span>
               <span class="cal-legend-swatch" data-level="2"></span>
               <span class="cal-legend-swatch" data-level="3"></span>
               <span class="cal-legend-swatch" data-level="4"></span>
-              <span class="cal-legend-label">MÁS</span>
-              <span class="cal-legend-streak">RACHA RÉCORD</span>
+              <span class="cal-legend-label">{% if lang == "en" %}MORE{% else %}MÁS{% endif %}</span>
+              <span class="cal-legend-streak">{% if lang == "en" %}RECORD STREAK{% else %}RACHA RÉCORD{% endif %}</span>
             </div>
 
             <div class="cal-readout-box anim-fade-up" style="--delay: 400ms;">
@@ -566,9 +566,9 @@
                   <div class="printer-bezel-row">
                     <span class="printer-status">
                       <span class="printer-led"></span>
-                      <span class="printer-model">TP-26 · TÉRMICA</span>
+                      <span class="printer-model">{% if lang == "en" %}TP-26 · THERMAL{% else %}TP-26 · TÉRMICA{% endif %}</span>
                     </span>
-                    <span class="printer-state" id="s8-printer-state">LISTO</span>
+                    <span class="printer-state" id="s8-printer-state">{% if lang == "en" %}READY{% else %}LISTO{% endif %}</span>
                   </div>
                   <div class="printer-slot">
                     <div class="printer-tear-bar"></div>
@@ -600,16 +600,16 @@
                         <circle cx="50" cy="50" r="24" fill="none" stroke="#C83517" stroke-width="1.2" />
                         <circle cx="50" cy="50" r="18" fill="none" stroke="#C83517" stroke-width="0.7" opacity="0.6" />
                         <path d="M50 44 C47 39.5, 39.5 40.5, 39.5 46.5 C39.5 52, 50 58.5, 50 58.5 C50 58.5, 60.5 52, 60.5 46.5 C60.5 40.5, 53 39.5, 50 44 Z" fill="#C83517" />
-                        <text font-size="7.4" font-weight="700" font-family="Courier, monospace" fill="#C83517" letter-spacing="1.6">
-                          <textPath id="s8-seal-top" href="#seal-top-arc" startOffset="50%" text-anchor="middle">• GRUPO OFICIAL •</textPath>
+                        <text font-size="7.0" font-weight="700" font-family="Courier, monospace" fill="#C83517" letter-spacing="1.0">
+                          <textPath id="s8-seal-top" href="#seal-top-arc" startOffset="50%" text-anchor="middle">{% if lang == "en" %}• GROUP SEAL •{% else %}• GRUPO OFICIAL •{% endif %}</textPath>
                         </text>
-                        <text font-size="7.2" font-weight="700" font-family="Courier, monospace" fill="#C83517" letter-spacing="1.5">
-                          <textPath href="#seal-bot-arc" startOffset="50%" text-anchor="middle">CUENTAS CLARAS</textPath>
+                        <text font-size="6.8" font-weight="700" font-family="Courier, monospace" fill="#C83517" letter-spacing="1.1">
+                          <textPath id="s8-seal-bot" href="#seal-bot-arc" startOffset="50%" text-anchor="middle">{% if lang == "en" %}CLEAR TABS{% else %}CUENTAS CLARAS{% endif %}</textPath>
                         </text>
                       </svg>
                     </div>
                     <div class="archetype-copy">
-                      <span class="archetype-kicker" id="s8-archetype-kicker">VUESTRO ARQUETIPO</span>
+                      <span class="archetype-kicker" id="s8-archetype-kicker">{% if lang == "en" %}YOUR ARCHETYPE{% else %}VUESTRO ARQUETIPO{% endif %}</span>
                       <strong class="archetype-title" id="s8-archetype-title"></strong>
                       <p class="archetype-subtitle" id="s8-archetype-subtitle"></p>
                     </div>
@@ -626,7 +626,7 @@
                     <div class="receipt-barcode" aria-hidden="true"></div>
                     <div class="receipt-meta-line">
                       <span><span id="s8-generated"></span> · <span id="s8-version">v{{ app_version }}</span></span>
-                      <span id="s8-footer-tag">HECHO CON ♥ EN GRUPO</span>
+                      <span id="s8-footer-tag">{% if lang == "en" %}MADE WITH ♥ · GROUP{% else %}HECHO CON ♥ EN GRUPO{% endif %}</span>
                     </div>
                   </div>
                 </div>
@@ -639,4 +639,4 @@
         </article>
 {% endblock %}
 
-{% block theme_footer_download_label %}Guardar ticket PNG{% endblock %}
+{% block theme_footer_download_label %}{% if lang == "en" %}Save receipt PNG{% else %}Guardar ticket PNG{% endif %}{% endblock %}

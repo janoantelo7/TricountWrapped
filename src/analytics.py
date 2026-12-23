@@ -12,6 +12,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any, Literal
 
+from src.i18n import DEFAULT_LANG, Language, normalize_lang
 from src.models import (
     SKIP_REASON_INVALID_AMOUNT,
     SKIP_REASON_INVALID_DATE,
@@ -23,7 +24,7 @@ from src.models import (
     TricountData,
 )
 
-REPORT_SCHEMA_VERSION = "1.2"
+REPORT_SCHEMA_VERSION = "1.3"
 
 TWO_DECIMALS = Decimal("0.01")
 ZERO = Decimal("0.00")
@@ -40,93 +41,234 @@ EXCLUSION_REASON_ZERO_AMOUNT = "zero_amount"
 EXCLUSION_REASON_POSITIVE_AMOUNT = "positive_amount"
 EXCLUSION_REASON_OUTSIDE_PERIOD = "outside_period"
 
-EXCLUSION_REASON_LABELS: dict[str, str] = {
-    SKIP_REASON_MALFORMED_ENTRY: "Entradas malformadas al parsear",
-    SKIP_REASON_MISSING_AMOUNT: "Entradas sin importe (amount.value)",
-    SKIP_REASON_INVALID_AMOUNT: "Entradas con importe inválido (amount.value)",
-    SKIP_REASON_MISSING_DATE: "Entradas sin fecha (date)",
-    SKIP_REASON_INVALID_DATE: "Entradas con fecha inválida (date)",
-    EXCLUSION_REASON_INACTIVE_STATUS: "Entradas eliminadas o inactivas (status != ACTIVE)",
-    EXCLUSION_REASON_INCOME: "Ingresos (INCOME)",
-    EXCLUSION_REASON_REIMBURSEMENT: "Reembolsos / liquidaciones (BALANCE)",
-    EXCLUSION_REASON_ZERO_AMOUNT: "Entradas con importe cero",
-    EXCLUSION_REASON_POSITIVE_AMOUNT: (
-        "Importe positivo no marcado como INCOME/BALANCE (posible reembolso)"
-    ),
-    EXCLUSION_REASON_OUTSIDE_PERIOD: "Gastos válidos fuera del año seleccionado",
+EXCLUSION_REASON_LABELS_BY_LANG: dict[Language, dict[str, str]] = {
+    "es": {
+        SKIP_REASON_MALFORMED_ENTRY: "Entradas malformadas al parsear",
+        SKIP_REASON_MISSING_AMOUNT: "Entradas sin importe (amount.value)",
+        SKIP_REASON_INVALID_AMOUNT: "Entradas con importe inválido (amount.value)",
+        SKIP_REASON_MISSING_DATE: "Entradas sin fecha (date)",
+        SKIP_REASON_INVALID_DATE: "Entradas con fecha inválida (date)",
+        EXCLUSION_REASON_INACTIVE_STATUS: "Entradas eliminadas o inactivas (status != ACTIVE)",
+        EXCLUSION_REASON_INCOME: "Ingresos (INCOME)",
+        EXCLUSION_REASON_REIMBURSEMENT: "Reembolsos / liquidaciones (BALANCE)",
+        EXCLUSION_REASON_ZERO_AMOUNT: "Entradas con importe cero",
+        EXCLUSION_REASON_POSITIVE_AMOUNT: (
+            "Importe positivo no marcado como INCOME/BALANCE (posible reembolso)"
+        ),
+        EXCLUSION_REASON_OUTSIDE_PERIOD: "Gastos válidos fuera del año seleccionado",
+    },
+    "en": {
+        SKIP_REASON_MALFORMED_ENTRY: "Malformed entries skipped while parsing",
+        SKIP_REASON_MISSING_AMOUNT: "Entries missing amount (amount.value)",
+        SKIP_REASON_INVALID_AMOUNT: "Entries with invalid amount (amount.value)",
+        SKIP_REASON_MISSING_DATE: "Entries missing date (date)",
+        SKIP_REASON_INVALID_DATE: "Entries with invalid date (date)",
+        EXCLUSION_REASON_INACTIVE_STATUS: "Deleted or inactive entries (status != ACTIVE)",
+        EXCLUSION_REASON_INCOME: "Income entries (INCOME)",
+        EXCLUSION_REASON_REIMBURSEMENT: "Reimbursements / settlements (BALANCE)",
+        EXCLUSION_REASON_ZERO_AMOUNT: "Zero-amount entries",
+        EXCLUSION_REASON_POSITIVE_AMOUNT: (
+            "Positive amount not marked as INCOME/BALANCE (possible refund)"
+        ),
+        EXCLUSION_REASON_OUTSIDE_PERIOD: "Valid expenses outside the selected year",
+    },
 }
+
+# Backward-compatible Spanish alias.
+EXCLUSION_REASON_LABELS: dict[str, str] = EXCLUSION_REASON_LABELS_BY_LANG["es"]
 
 _GENERIC_OTHER_CATEGORIES = frozenset({"OTHER", "GENERAL", "UNCATEGORIZED", ""})
 
-_CATEGORY_LABELS: dict[str, str] = {
-    "FOOD_AND_DRINK": "Restaurantes y bares",
-    "FOOD": "Restaurantes y bares",
-    "RESTAURANTS": "Restaurantes y bares",
-    "GROCERIES": "Supermercado",
-    "TRANSPORT": "Transporte",
-    "TRAVEL": "Alojamiento",
-    "ENTERTAINMENT": "Entretenimiento",
-    "SHOPPING": "Compras",
-    "ACCOMMODATION": "Alojamiento",
-    "HOUSING": "Alquiler y cargos",
-    "HOME": "Alquiler y cargos",
-    "RENT": "Alquiler y cargos",
-    "UTILITIES": "Alquiler y cargos",
-    "BILLS": "Alquiler y cargos",
-    "BILLING": "Alquiler y cargos",
-    "HEALTH": "Asistencia sanitaria",
-    "HEALTHCARE": "Asistencia sanitaria",
-    "PHARMACY": "Asistencia sanitaria",
-    "SPORTS": "Deporte",
-    "GIFTS": "Regalos",
-    "SUBSCRIPTIONS": "Suscripciones",
-    "EDUCATION": "Educación",
-    "PETS": "Mascotas",
-    "PERSONAL_CARE": "Asistencia sanitaria",
-    "FINANCE": "Seguros",
-    "INSURANCE": "Seguros",
-    "ADMINISTRATION": "Seguros",
-    "TAXES": "Impuestos",
-    "CHILDCARE": "Familia",
-    "SERVICES": "Servicios",
-    "ELECTRONICS": "Electrónica",
-    "CLOTHING": "Ropa",
-    "FUEL": "Combustible",
-    "CULTURE": "Entretenimiento",
-    "OTHER": "Otro",
-    "GENERAL": "Otro",
-    "UNCATEGORIZED": "Otro",
+_CATEGORY_LABELS_BY_LANG: dict[Language, dict[str, str]] = {
+    "es": {
+        "FOOD_AND_DRINK": "Restaurantes y bares",
+        "FOOD": "Restaurantes y bares",
+        "RESTAURANTS": "Restaurantes y bares",
+        "GROCERIES": "Supermercado",
+        "TRANSPORT": "Transporte",
+        "TRAVEL": "Alojamiento",
+        "ENTERTAINMENT": "Entretenimiento",
+        "SHOPPING": "Compras",
+        "ACCOMMODATION": "Alojamiento",
+        "HOUSING": "Alquiler y cargos",
+        "HOME": "Alquiler y cargos",
+        "RENT": "Alquiler y cargos",
+        "UTILITIES": "Alquiler y cargos",
+        "BILLS": "Alquiler y cargos",
+        "BILLING": "Alquiler y cargos",
+        "HEALTH": "Asistencia sanitaria",
+        "HEALTHCARE": "Asistencia sanitaria",
+        "PHARMACY": "Asistencia sanitaria",
+        "SPORTS": "Deporte",
+        "GIFTS": "Regalos",
+        "SUBSCRIPTIONS": "Suscripciones",
+        "EDUCATION": "Educación",
+        "PETS": "Mascotas",
+        "PERSONAL_CARE": "Asistencia sanitaria",
+        "FINANCE": "Seguros",
+        "INSURANCE": "Seguros",
+        "ADMINISTRATION": "Seguros",
+        "TAXES": "Impuestos",
+        "CHILDCARE": "Familia",
+        "SERVICES": "Servicios",
+        "ELECTRONICS": "Electrónica",
+        "CLOTHING": "Ropa",
+        "FUEL": "Combustible",
+        "CULTURE": "Entretenimiento",
+        "OTHER": "Otro",
+        "GENERAL": "Otro",
+        "UNCATEGORIZED": "Otro",
+    },
+    "en": {
+        "FOOD_AND_DRINK": "Restaurants & bars",
+        "FOOD": "Restaurants & bars",
+        "RESTAURANTS": "Restaurants & bars",
+        "GROCERIES": "Groceries",
+        "TRANSPORT": "Transport",
+        "TRAVEL": "Accommodation",
+        "ENTERTAINMENT": "Entertainment",
+        "SHOPPING": "Shopping",
+        "ACCOMMODATION": "Accommodation",
+        "HOUSING": "Rent & utilities",
+        "HOME": "Rent & utilities",
+        "RENT": "Rent & utilities",
+        "UTILITIES": "Rent & utilities",
+        "BILLS": "Rent & utilities",
+        "BILLING": "Rent & utilities",
+        "HEALTH": "Healthcare",
+        "HEALTHCARE": "Healthcare",
+        "PHARMACY": "Healthcare",
+        "SPORTS": "Sports",
+        "GIFTS": "Gifts",
+        "SUBSCRIPTIONS": "Subscriptions",
+        "EDUCATION": "Education",
+        "PETS": "Pets",
+        "PERSONAL_CARE": "Healthcare",
+        "FINANCE": "Insurance",
+        "INSURANCE": "Insurance",
+        "ADMINISTRATION": "Insurance",
+        "TAXES": "Taxes",
+        "CHILDCARE": "Family",
+        "SERVICES": "Services",
+        "ELECTRONICS": "Electronics",
+        "CLOTHING": "Clothing",
+        "FUEL": "Fuel",
+        "CULTURE": "Entertainment",
+        "OTHER": "Other",
+        "GENERAL": "Other",
+        "UNCATEGORIZED": "Other",
+    },
 }
+
+_CATEGORY_LABELS: dict[str, str] = _CATEGORY_LABELS_BY_LANG["es"]
+
+_FOOD_CATEGORY_ENUMS = frozenset({"FOOD_AND_DRINK", "FOOD", "RESTAURANTS", "GROCERIES"})
+_FOOD_CATEGORY_KEYS = frozenset({
+    "restaurantes y bares",
+    "comestibles",
+    "comida y bebida",
+    "supermercado",
+    "restaurants & bars",
+    "restaurants and bars",
+    "groceries",
+    "food & drink",
+    "food and drink",
+    "food",
+})
 
 _CURRENCY_SYMBOLS: dict[str, str] = {
     "EUR": "€",
     "USD": "$",
     "GBP": "£",
+    "JPY": "¥",
+}
+_EN_TIGHT_PREFIX_SYMBOLS = frozenset({"€", "$", "£", "¥"})
+
+_MONTH_LABELS_BY_LANG: dict[Language, dict[int, tuple[str, str]]] = {
+    "es": {
+        1: ("Ene", "Enero"),
+        2: ("Feb", "Febrero"),
+        3: ("Mar", "Marzo"),
+        4: ("Abr", "Abril"),
+        5: ("May", "Mayo"),
+        6: ("Jun", "Junio"),
+        7: ("Jul", "Julio"),
+        8: ("Ago", "Agosto"),
+        9: ("Sep", "Septiembre"),
+        10: ("Oct", "Octubre"),
+        11: ("Nov", "Noviembre"),
+        12: ("Dic", "Diciembre"),
+    },
+    "en": {
+        1: ("Jan", "January"),
+        2: ("Feb", "February"),
+        3: ("Mar", "March"),
+        4: ("Apr", "April"),
+        5: ("May", "May"),
+        6: ("Jun", "June"),
+        7: ("Jul", "July"),
+        8: ("Aug", "August"),
+        9: ("Sep", "September"),
+        10: ("Oct", "October"),
+        11: ("Nov", "November"),
+        12: ("Dec", "December"),
+    },
+}
+_MONTH_LABELS: dict[int, tuple[str, str]] = _MONTH_LABELS_BY_LANG["es"]
+
+_WEEKDAY_LABELS_BY_LANG: dict[Language, dict[int, tuple[str, str]]] = {
+    "es": {
+        0: ("L", "Lunes"),
+        1: ("M", "Martes"),
+        2: ("X", "Miércoles"),
+        3: ("J", "Jueves"),
+        4: ("V", "Viernes"),
+        5: ("S", "Sábado"),
+        6: ("D", "Domingo"),
+    },
+    "en": {
+        0: ("Mo", "Monday"),
+        1: ("Tu", "Tuesday"),
+        2: ("We", "Wednesday"),
+        3: ("Th", "Thursday"),
+        4: ("Fr", "Friday"),
+        5: ("Sa", "Saturday"),
+        6: ("Su", "Sunday"),
+    },
+}
+_WEEKDAY_LABELS: dict[int, tuple[str, str]] = _WEEKDAY_LABELS_BY_LANG["es"]
+
+_WEEKDAY_PLURAL_ES: dict[int, str] = {
+    0: "lunes",
+    1: "martes",
+    2: "miércoles",
+    3: "jueves",
+    4: "viernes",
+    5: "sábados",
+    6: "domingos",
 }
 
-_MONTH_LABELS: dict[int, tuple[str, str]] = {
-    1: ("Ene", "Enero"),
-    2: ("Feb", "Febrero"),
-    3: ("Mar", "Marzo"),
-    4: ("Abr", "Abril"),
-    5: ("May", "Mayo"),
-    6: ("Jun", "Junio"),
-    7: ("Jul", "Julio"),
-    8: ("Ago", "Agosto"),
-    9: ("Sep", "Septiembre"),
-    10: ("Oct", "Octubre"),
-    11: ("Nov", "Noviembre"),
-    12: ("Dic", "Diciembre"),
-}
-
-_WEEKDAY_LABELS: dict[int, tuple[str, str]] = {
-    0: ("L", "Lunes"),
-    1: ("M", "Martes"),
-    2: ("X", "Miércoles"),
-    3: ("J", "Jueves"),
-    4: ("V", "Viernes"),
-    5: ("S", "Sábado"),
-    6: ("D", "Domingo"),
+_FALLBACK_COPY_BY_LANG: dict[Language, dict[str, str]] = {
+    "es": {
+        "no_concept": "Sin concepto",
+        "no_description": "Sin descripción",
+        "participant": "Participante",
+        "other_label": "Otro",
+        "other_key": "otro",
+        "all_time": "Todo el histórico",
+        "empty_no_valid": "No se encontraron gastos válidos en este Tricount.",
+        "empty_year": "No se encontraron gastos válidos para el año {year}. Años disponibles: {years}.",
+    },
+    "en": {
+        "no_concept": "No description",
+        "no_description": "No description",
+        "participant": "Participant",
+        "other_label": "Other",
+        "other_key": "other",
+        "all_time": "All time",
+        "empty_no_valid": "No valid expenses found in this Tricount.",
+        "empty_year": "No valid expenses found for year {year}. Available years: {years}.",
+    },
 }
 
 
@@ -173,10 +315,12 @@ class ReportMeta:
     participants: tuple[str, ...]
     generated_at: str
     schema_version: str = REPORT_SCHEMA_VERSION
+    lang: str = DEFAULT_LANG
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "schema_version": self.schema_version,
+            "lang": self.lang,
             "title": self.title,
             "emoji": self.emoji,
             "period_label": self.period_label,
@@ -873,6 +1017,14 @@ def normalize_description(text: str) -> str:
     return " ".join(stripped_accents.lower().split())
 
 
+_CANONICAL_CATEGORY_BY_NORM_LABEL: dict[str, str] = {}
+for _cat_lang_map in _CATEGORY_LABELS_BY_LANG.values():
+    for _cat_enum, _cat_label in _cat_lang_map.items():
+        _norm_cat_label = normalize_description(_cat_label)
+        if _norm_cat_label and _norm_cat_label not in _CANONICAL_CATEGORY_BY_NORM_LABEL:
+            _CANONICAL_CATEGORY_BY_NORM_LABEL[_norm_cat_label] = _cat_enum
+
+
 def load_aliases(path: Path | None) -> dict[str, dict[str, str]]:
     """Load concept aliases from JSON, supporting both structured and flat schemas."""
     if path is None:
@@ -975,57 +1127,91 @@ def is_valid_expense(expense: Expense) -> bool:
     return get_expense_exclusion_reason(expense) is None
 
 
-def format_currency(amount: Decimal, currency: str) -> str:
-    """Format a Decimal monetary amount using Spanish separators ('.' thousands, ',' decimal)."""
+def format_currency(
+    amount: Decimal,
+    currency: str,
+    lang: str | None = DEFAULT_LANG,
+) -> str:
+    """Format a Decimal monetary amount using locale-specific separators and symbol placement."""
+    resolved_lang = normalize_lang(lang)
     quantized = _quantize(amount)
     sign = "-" if quantized < ZERO else ""
     abs_val = abs(quantized)
     us_formatted = f"{abs_val:,.2f}"
-    es_formatted = us_formatted.replace(",", "_").replace(".", ",").replace("_", ".")
     symbol = _get_currency_symbol(currency)
+    if resolved_lang == "en":
+        if symbol in _EN_TIGHT_PREFIX_SYMBOLS:
+            return f"{sign}{symbol}{us_formatted}"
+        return f"{sign}{symbol} {us_formatted}"
+    es_formatted = us_formatted.replace(",", "_").replace(".", ",").replace("_", ".")
     return f"{sign}{es_formatted} {symbol}"
 
 
-def format_signed_currency(amount: Decimal, currency: str) -> str:
+def format_signed_currency(
+    amount: Decimal,
+    currency: str,
+    lang: str | None = DEFAULT_LANG,
+) -> str:
     """Format a Decimal monetary balance with explicit '+' for positive amounts."""
+    resolved_lang = normalize_lang(lang)
     quantized = _quantize(amount)
-    formatted = format_currency(quantized, currency)
+    formatted = format_currency(quantized, currency, lang=resolved_lang)
     if quantized > ZERO:
         return f"+{formatted}"
     return formatted
 
 
-def _format_short_date(target_date: date) -> str:
-    """Format a date as a compact Spanish label such as '4 ago 2026'."""
-    short_month = _MONTH_LABELS[target_date.month][0].lower()
-    return f"{target_date.day} {short_month} {target_date.year}"
+def _format_short_date(target_date: date, lang: str | None = DEFAULT_LANG) -> str:
+    """Format a date as a compact label ('4 ene 2026' in ES, 'Jan 4, 2026' in EN)."""
+    resolved_lang = normalize_lang(lang)
+    short_month = _MONTH_LABELS_BY_LANG[resolved_lang][target_date.month][0]
+    if resolved_lang == "en":
+        return f"{short_month} {target_date.day}, {target_date.year}"
+    return f"{target_date.day} {short_month.lower()} {target_date.year}"
 
 
-def _format_long_date(target_date: date) -> str:
-    """Format a date in full Spanish such as '3 de enero de 2026'."""
-    full_month = _MONTH_LABELS[target_date.month][1].lower()
-    return f"{target_date.day} de {full_month} de {target_date.year}"
+def _format_long_date(target_date: date, lang: str | None = DEFAULT_LANG) -> str:
+    """Format a date in full ('4 de enero de 2026' in ES, 'January 4, 2026' in EN)."""
+    resolved_lang = normalize_lang(lang)
+    full_month = _MONTH_LABELS_BY_LANG[resolved_lang][target_date.month][1]
+    if resolved_lang == "en":
+        return f"{full_month} {target_date.day}, {target_date.year}"
+    return f"{target_date.day} de {full_month.lower()} de {target_date.year}"
 
 
-def _format_date_range(start_date: date, end_date: date) -> str:
-    """Format an inclusive date range in natural Spanish."""
+def _format_date_range(
+    start_date: date,
+    end_date: date,
+    lang: str | None = DEFAULT_LANG,
+) -> str:
+    """Format an inclusive date range in natural Spanish or English."""
+    resolved_lang = normalize_lang(lang)
     if start_date == end_date:
-        return _format_short_date(start_date)
+        return _format_short_date(start_date, lang=resolved_lang)
+    month_labels = _MONTH_LABELS_BY_LANG[resolved_lang]
     if start_date.year == end_date.year and start_date.month == end_date.month:
-        short_month = _MONTH_LABELS[end_date.month][0].lower()
-        return f"{start_date.day}–{end_date.day} {short_month} {end_date.year}"
+        short_month = month_labels[end_date.month][0]
+        if resolved_lang == "en":
+            return f"{short_month} {start_date.day}–{end_date.day}, {end_date.year}"
+        return f"{start_date.day}–{end_date.day} {short_month.lower()} {end_date.year}"
     if start_date.year == end_date.year:
-        start_month = _MONTH_LABELS[start_date.month][0].lower()
-        end_month = _MONTH_LABELS[end_date.month][0].lower()
-        return f"{start_date.day} {start_month} – {end_date.day} {end_month} {end_date.year}"
-    return f"{_format_short_date(start_date)} – {_format_short_date(end_date)}"
+        start_month = month_labels[start_date.month][0]
+        end_month = month_labels[end_date.month][0]
+        if resolved_lang == "en":
+            return f"{start_month} {start_date.day} – {end_month} {end_date.day}, {end_date.year}"
+        return f"{start_date.day} {start_month.lower()} – {end_date.day} {end_month.lower()} {end_date.year}"
+    return (
+        f"{_format_short_date(start_date, lang=resolved_lang)} – "
+        f"{_format_short_date(end_date, lang=resolved_lang)}"
+    )
 
 
-def _capitalize_readable(text: str) -> str:
+def _capitalize_readable(text: str, lang: str | None = DEFAULT_LANG) -> str:
     """Produce a readable display label while preserving intentional mixed casing."""
+    resolved_lang = normalize_lang(lang)
     cleaned = " ".join(text.split())
     if not cleaned:
-        return "Sin concepto"
+        return _FALLBACK_COPY_BY_LANG[resolved_lang]["no_concept"]
     if cleaned == cleaned.lower() or cleaned == cleaned.upper():
         return cleaned[0].upper() + cleaned[1:].lower()
     return cleaned
@@ -1058,8 +1244,11 @@ def _resolve_year_filter(year: int | Literal["all"] | None) -> int | None:
 def _build_participants_list(
     participants: tuple[Participant, ...],
     expenses: list[Expense],
+    lang: str | None = DEFAULT_LANG,
 ) -> tuple[str, ...]:
     """Return ordered participant display names relevant to the Tricount."""
+    resolved_lang = normalize_lang(lang)
+    fallback_name = _FALLBACK_COPY_BY_LANG[resolved_lang]["participant"]
     referenced_ids: set[str] = {exp.payer_id for exp in expenses if exp.payer_id}
     for exp in expenses:
         for alloc in exp.allocations:
@@ -1073,12 +1262,12 @@ def _build_participants_list(
         if participant.id in seen_ids:
             continue
         if participant.status.strip().upper() == "ACTIVE" or participant.id in referenced_ids:
-            names.append(participant.name.strip() or "Participante")
+            names.append(participant.name.strip() or fallback_name)
             seen_ids.add(participant.id)
 
     for expense in expenses:
         if expense.payer_id not in seen_ids:
-            names.append(expense.payer_name.strip() or "Participante")
+            names.append(expense.payer_name.strip() or fallback_name)
             seen_ids.add(expense.payer_id)
 
     return tuple(names)
@@ -1089,10 +1278,13 @@ def _build_rivalry(
     participants: tuple[Participant, ...],
     total_spent: Decimal,
     currency: str,
+    lang: str | None = DEFAULT_LANG,
 ) -> RivalryReport:
     """Build payer comparison statistics and N-participant rivalry report."""
+    resolved_lang = normalize_lang(lang)
+    fallback_name = _FALLBACK_COPY_BY_LANG[resolved_lang]["participant"]
     participant_names: dict[str, str] = {
-        p.id: (p.name.strip() or "Participante") for p in participants
+        p.id: (p.name.strip() or fallback_name) for p in participants
     }
     counts: dict[str, int] = defaultdict(int)
     totals: dict[str, Decimal] = defaultdict(lambda: ZERO)
@@ -1103,7 +1295,7 @@ def _build_rivalry(
         counts[pid] += 1
         totals[pid] = _quantize(totals[pid] + _quantize(expense.amount))
         if pid not in names:
-            names[pid] = participant_names.get(pid) or expense.payer_name.strip() or "Participante"
+            names[pid] = participant_names.get(pid) or expense.payer_name.strip() or fallback_name
 
     # Include all active participants (and anyone referenced in allocations) even with 0 payments.
     allocation_ids = {
@@ -1119,7 +1311,7 @@ def _build_rivalry(
             participant.status.strip().upper() == "ACTIVE"
             or participant.id in allocation_ids
         ):
-            names[participant.id] = participant.name.strip() or "Participante"
+            names[participant.id] = participant.name.strip() or fallback_name
             counts[participant.id] = 0
             totals[participant.id] = ZERO
 
@@ -1147,10 +1339,10 @@ def _build_rivalry(
                 count=count,
                 count_pct=count_pct,
                 total=payer_total,
-                total_formatted=format_currency(payer_total, currency),
+                total_formatted=format_currency(payer_total, currency, lang=resolved_lang),
                 total_pct=total_pct,
                 avg_ticket=avg_ticket,
-                avg_ticket_formatted=format_currency(avg_ticket, currency),
+                avg_ticket_formatted=format_currency(avg_ticket, currency, lang=resolved_lang),
             )
         )
 
@@ -1159,7 +1351,12 @@ def _build_rivalry(
     )
     top_by_amount = payers_sorted[0]
     top_by_count = max(payer_stats, key=lambda p: (p.count, p.total, -len(p.name)))
-    tagline = _build_rivalry_tagline(payers_sorted, top_by_count, top_by_amount)
+    tagline = _build_rivalry_tagline(
+        payers_sorted,
+        top_by_count,
+        top_by_amount,
+        lang=resolved_lang,
+    )
 
     return RivalryReport(
         payers=payers_sorted,
@@ -1228,8 +1425,10 @@ def _resolve_expense_allocation_shares(expense: Expense) -> dict[str, Decimal] |
 def _compute_settlements(
     balances: list[ParticipantBalance],
     currency: str,
+    lang: str | None = DEFAULT_LANG,
 ) -> tuple[SettlementTransfer, ...]:
     """Compute simplified minimal who-owes-whom transfers from participant net balances."""
+    resolved_lang = normalize_lang(lang)
     creditors: list[list[Any]] = [
         [item.id, item.name, item.net_balance]
         for item in sorted(
@@ -1260,7 +1459,7 @@ def _compute_settlements(
                     to_id=cred_id,
                     to_name=cred_name,
                     amount=transfer_amount,
-                    amount_formatted=format_currency(transfer_amount, currency),
+                    amount_formatted=format_currency(transfer_amount, currency, lang=resolved_lang),
                 )
             )
         creditors[c_idx][2] = _quantize(cred_rem - transfer_amount)
@@ -1277,11 +1476,14 @@ def _build_balances(
     expenses: list[Expense],
     participants: tuple[Participant, ...],
     currency: str,
+    lang: str | None = DEFAULT_LANG,
 ) -> BalancesReport:
     """Compute real paid vs. owed balances per participant using Expense.allocations."""
+    resolved_lang = normalize_lang(lang)
+    fallback_name = _FALLBACK_COPY_BY_LANG[resolved_lang]["participant"]
     total_expense_count = len(expenses)
     participant_names: dict[str, str] = {
-        p.id: (p.name.strip() or "Participante") for p in participants
+        p.id: (p.name.strip() or fallback_name) for p in participants
     }
     paid_by_id: dict[str, Decimal] = defaultdict(lambda: ZERO)
     owed_by_id: dict[str, Decimal] = defaultdict(lambda: ZERO)
@@ -1303,13 +1505,13 @@ def _build_balances(
                 names[payer_id] = (
                     participant_names.get(payer_id)
                     or expense.payer_name.strip()
-                    or "Participante"
+                    or fallback_name
                 )
 
         for pid, share in shares.items():
             owed_by_id[pid] = _quantize(owed_by_id[pid] + share)
             if pid not in names:
-                names[pid] = participant_names.get(pid) or "Participante"
+                names[pid] = participant_names.get(pid) or fallback_name
 
     if covered_expense_count == 0:
         return BalancesReport(
@@ -1325,7 +1527,7 @@ def _build_balances(
             participant.id not in names
             and participant.status.strip().upper() == "ACTIVE"
         ):
-            names[participant.id] = participant.name.strip() or "Participante"
+            names[participant.id] = participant.name.strip() or fallback_name
 
     participant_balances: list[ParticipantBalance] = []
     for pid, name in names.items():
@@ -1337,11 +1539,15 @@ def _build_balances(
                 id=pid,
                 name=name,
                 paid=paid,
-                paid_formatted=format_currency(paid, currency),
+                paid_formatted=format_currency(paid, currency, lang=resolved_lang),
                 owed=owed,
-                owed_formatted=format_currency(owed, currency),
+                owed_formatted=format_currency(owed, currency, lang=resolved_lang),
                 net_balance=net_balance,
-                net_balance_formatted=format_signed_currency(net_balance, currency),
+                net_balance_formatted=format_signed_currency(
+                    net_balance,
+                    currency,
+                    lang=resolved_lang,
+                ),
             )
         )
 
@@ -1349,7 +1555,7 @@ def _build_balances(
         participant_balances,
         key=lambda b: (-b.net_balance, -b.paid, b.name.lower(), b.id),
     )
-    settlements = _compute_settlements(sorted_balances, currency)
+    settlements = _compute_settlements(sorted_balances, currency, lang=resolved_lang)
 
     return BalancesReport(
         has_allocations=True,
@@ -1375,8 +1581,11 @@ def _build_monthly(
     currency: str,
     *,
     target_year: int | None = None,
+    lang: str | None = DEFAULT_LANG,
 ) -> MonthlyReport:
     """Build monthly spending totals (12 calendar months for single-year, YYYY-MM for multi-year)."""
+    resolved_lang = normalize_lang(lang)
+    month_labels = _MONTH_LABELS_BY_LANG[resolved_lang]
     ym_totals: dict[tuple[int, int], Decimal] = defaultdict(lambda: ZERO)
     ym_counts: dict[tuple[int, int], int] = defaultdict(int)
 
@@ -1406,11 +1615,11 @@ def _build_monthly(
         count = ym_counts.get((y, m), 0) if y is not None else 0
         key = f"{y:04d}-{m:02d}" if y is not None else f"{m:02d}"
         if is_multi_year and y is not None:
-            short_label = f"{_MONTH_LABELS[m][0]} {y % 100:02d}"
-            label = f"{_MONTH_LABELS[m][1]} {y}"
+            short_label = f"{month_labels[m][0]} {y % 100:02d}"
+            label = f"{month_labels[m][1]} {y}"
         else:
-            short_label = _MONTH_LABELS[m][0]
-            label = _MONTH_LABELS[m][1]
+            short_label = month_labels[m][0]
+            label = month_labels[m][1]
 
         month_stats.append(
             MonthStat(
@@ -1420,7 +1629,7 @@ def _build_monthly(
                 short_label=short_label,
                 label=label,
                 total=total,
-                total_formatted=format_currency(total, currency),
+                total_formatted=format_currency(total, currency, lang=resolved_lang),
                 count=count,
             )
         )
@@ -1456,32 +1665,45 @@ def _build_monthly(
 def resolve_expense_category(
     expense: Expense,
     aliases: dict[str, dict[str, str]] | None = None,
+    lang: str | None = DEFAULT_LANG,
 ) -> tuple[str, str, bool]:
     """Resolve an expense into (bucket_key, display_label, is_generic_other)."""
+    resolved_lang = normalize_lang(lang)
+    fallback = _FALLBACK_COPY_BY_LANG[resolved_lang]
+    category_labels = _CATEGORY_LABELS_BY_LANG[resolved_lang]
+
     raw_custom = " ".join((expense.category_custom or "").split())
     if raw_custom:
         norm = normalize_description(raw_custom)
         aliased = apply_aliases(norm, aliases)
         alias_matched = aliased != norm or norm in (aliases or {}).get("exact", {})
         if alias_matched:
-            display_label = _capitalize_readable(aliased)
-            bucket_key = normalize_description(aliased) or norm
-        else:
-            display_label = _capitalize_readable(raw_custom)
-            bucket_key = norm or "otro"
+            target_norm = normalize_description(aliased) or norm
+            canon_enum = _CANONICAL_CATEGORY_BY_NORM_LABEL.get(target_norm)
+            if canon_enum is not None:
+                label = category_labels[canon_enum]
+                return normalize_description(label), label, False
+            display_label = _capitalize_readable(aliased, lang=resolved_lang)
+            return target_norm, display_label, False
+        canon_enum = _CANONICAL_CATEGORY_BY_NORM_LABEL.get(norm)
+        if canon_enum is not None:
+            label = category_labels[canon_enum]
+            return normalize_description(label), label, False
+        display_label = _capitalize_readable(raw_custom, lang=resolved_lang)
+        bucket_key = norm or fallback["other_key"]
         return bucket_key, display_label, False
 
     raw_cat = " ".join((expense.category or "").split())
     upper_cat = raw_cat.upper()
     if upper_cat in _GENERIC_OTHER_CATEGORIES:
-        return "__generic_other__", "Otro", True
+        return "__generic_other__", fallback["other_label"], True
 
-    if upper_cat in _CATEGORY_LABELS:
-        label = _CATEGORY_LABELS[upper_cat]
+    if upper_cat in category_labels:
+        label = category_labels[upper_cat]
         return normalize_description(label), label, False
 
-    label = _capitalize_readable(raw_cat.replace("_", " "))
-    return normalize_description(label) or "otro", label, False
+    label = _capitalize_readable(raw_cat.replace("_", " "), lang=resolved_lang)
+    return normalize_description(label) or fallback["other_key"], label, False
 
 
 def _build_categories(
@@ -1489,14 +1711,21 @@ def _build_categories(
     total_spent: Decimal,
     aliases: dict[str, dict[str, str]] | None,
     currency: str,
+    lang: str | None = DEFAULT_LANG,
 ) -> CategoriesReport:
     """Group expenses by category and return top 5 by amount and by frequency."""
+    resolved_lang = normalize_lang(lang)
+    fallback = _FALLBACK_COPY_BY_LANG[resolved_lang]
     counts: dict[str, int] = defaultdict(int)
     totals: dict[str, Decimal] = defaultdict(lambda: ZERO)
     label_counts: dict[str, Counter[str]] = defaultdict(Counter)
 
     for expense in expenses:
-        bucket_key, display_label, _is_generic = resolve_expense_category(expense, aliases)
+        bucket_key, display_label, _is_generic = resolve_expense_category(
+            expense,
+            aliases,
+            lang=resolved_lang,
+        )
         counts[bucket_key] += 1
         totals[bucket_key] = _quantize(totals[bucket_key] + _quantize(expense.amount))
         label_counts[bucket_key][display_label] += 1
@@ -1510,8 +1739,8 @@ def _build_categories(
             continue
 
         if bucket_key == "__generic_other__":
-            resolved_key = "otro"
-            display_label = "Otro"
+            resolved_key = fallback["other_key"]
+            display_label = fallback["other_label"]
         else:
             resolved_key = bucket_key
             display_label = label_counts[bucket_key].most_common(1)[0][0]
@@ -1535,7 +1764,7 @@ def _build_categories(
                 count=count,
                 count_pct=count_pct,
                 total=cat_total,
-                total_formatted=format_currency(cat_total, currency),
+                total_formatted=format_currency(cat_total, currency, lang=resolved_lang),
                 total_pct=total_pct,
             )
         )
@@ -1561,8 +1790,11 @@ def _build_epic_and_smallest(
     expenses: list[Expense],
     default_currency: str,
     aliases: dict[str, dict[str, str]] | None = None,
+    lang: str | None = DEFAULT_LANG,
 ) -> tuple[tuple[EpicExpense, ...], SmallestExpense]:
     """Extract the top 3 largest expenses and the single smallest expense."""
+    resolved_lang = normalize_lang(lang)
+    fallback = _FALLBACK_COPY_BY_LANG[resolved_lang]
     by_desc = sorted(
         expenses,
         key=lambda exp: (-_quantize(exp.amount), -exp.date.timestamp(), exp.id),
@@ -1572,16 +1804,16 @@ def _build_epic_and_smallest(
     for idx, exp in enumerate(by_desc[:3], start=1):
         amount = _quantize(exp.amount)
         exp_currency = (exp.currency or default_currency).strip().upper() or default_currency
-        _key, category, _is_generic = resolve_expense_category(exp, aliases)
+        _key, category, _is_generic = resolve_expense_category(exp, aliases, lang=resolved_lang)
         epic_list.append(
             EpicExpense(
                 rank=idx,
-                description=" ".join(exp.description.split()) or "Sin descripción",
+                description=" ".join(exp.description.split()) or fallback["no_description"],
                 amount=amount,
-                amount_formatted=format_currency(amount, exp_currency),
+                amount_formatted=format_currency(amount, exp_currency, lang=resolved_lang),
                 date=exp.date.strftime("%Y-%m-%d"),
-                date_formatted=_format_short_date(exp.date.date()),
-                payer_name=exp.payer_name.strip() or "Participante",
+                date_formatted=_format_short_date(exp.date.date(), lang=resolved_lang),
+                payer_name=exp.payer_name.strip() or fallback["participant"],
                 category=category,
             )
         )
@@ -1593,19 +1825,25 @@ def _build_epic_and_smallest(
     lowest_amount = _quantize(lowest.amount)
     lowest_currency = (lowest.currency or default_currency).strip().upper() or default_currency
     smallest = SmallestExpense(
-        description=" ".join(lowest.description.split()) or "Sin descripción",
+        description=" ".join(lowest.description.split()) or fallback["no_description"],
         amount=lowest_amount,
-        amount_formatted=format_currency(lowest_amount, lowest_currency),
+        amount_formatted=format_currency(lowest_amount, lowest_currency, lang=resolved_lang),
         date=lowest.date.strftime("%Y-%m-%d"),
-        date_formatted=_format_short_date(lowest.date.date()),
-        payer_name=lowest.payer_name.strip() or "Participante",
+        date_formatted=_format_short_date(lowest.date.date(), lang=resolved_lang),
+        payer_name=lowest.payer_name.strip() or fallback["participant"],
     )
 
     return tuple(epic_list), smallest
 
 
-def _build_habits(expenses: list[Expense], currency: str) -> HabitsReport:
+def _build_habits(
+    expenses: list[Expense],
+    currency: str,
+    lang: str | None = DEFAULT_LANG,
+) -> HabitsReport:
     """Compute weekday spending totals and the longest consecutive-day spending streak."""
+    resolved_lang = normalize_lang(lang)
+    weekday_labels = _WEEKDAY_LABELS_BY_LANG[resolved_lang]
     weekday_totals: dict[int, Decimal] = {d: ZERO for d in range(7)}
     weekday_counts: dict[int, int] = {d: 0 for d in range(7)}
     day_expense_counts: dict[date, int] = defaultdict(int)
@@ -1619,10 +1857,10 @@ def _build_habits(expenses: list[Expense], currency: str) -> HabitsReport:
     weekdays = tuple(
         WeekdayStat(
             weekday=wd,
-            short_label=_WEEKDAY_LABELS[wd][0],
-            label=_WEEKDAY_LABELS[wd][1],
+            short_label=weekday_labels[wd][0],
+            label=weekday_labels[wd][1],
             total=weekday_totals[wd],
-            total_formatted=format_currency(weekday_totals[wd], currency),
+            total_formatted=format_currency(weekday_totals[wd], currency, lang=resolved_lang),
             count=weekday_counts[wd],
         )
         for wd in range(7)
@@ -1634,7 +1872,7 @@ def _build_habits(expenses: list[Expense], currency: str) -> HabitsReport:
     )
 
     sorted_days = sorted(day_expense_counts.keys())
-    best_streak = _find_longest_streak(sorted_days, day_expense_counts)
+    best_streak = _find_longest_streak(sorted_days, day_expense_counts, lang=resolved_lang)
 
     return HabitsReport(
         weekdays=weekdays,
@@ -1646,8 +1884,10 @@ def _build_habits(expenses: list[Expense], currency: str) -> HabitsReport:
 def _find_longest_streak(
     sorted_days: list[date],
     day_expense_counts: dict[date, int],
+    lang: str | None = DEFAULT_LANG,
 ) -> SpendingStreak:
     """Identify the longest consecutive calendar-day run with recorded expenses."""
+    resolved_lang = normalize_lang(lang)
     run_start = sorted_days[0]
     run_end = sorted_days[0]
     run_expenses = day_expense_counts[sorted_days[0]]
@@ -1677,7 +1917,7 @@ def _find_longest_streak(
         days=best_days,
         start_date=best_start.isoformat(),
         end_date=best_end.isoformat(),
-        range_formatted=_format_date_range(best_start, best_end),
+        range_formatted=_format_date_range(best_start, best_end, lang=resolved_lang),
         expense_count=best_expenses,
     )
 
@@ -1688,11 +1928,14 @@ def _build_exclusions_summary(
     parse_skipped: int,
     filtered_invalid: int,
     outside_period: int,
+    lang: str | None = DEFAULT_LANG,
 ) -> ExclusionsSummary:
     """Assemble an ordered ExclusionsSummary from per-reason counters."""
+    resolved_lang = normalize_lang(lang)
+    reason_labels = EXCLUSION_REASON_LABELS_BY_LANG[resolved_lang]
     stats: list[ExclusionReasonStat] = []
     seen: set[str] = set()
-    for reason, label in EXCLUSION_REASON_LABELS.items():
+    for reason, label in reason_labels.items():
         count = reason_counts.get(reason, 0)
         if count > 0:
             stats.append(ExclusionReasonStat(reason=reason, label=label, count=count))
@@ -1706,7 +1949,7 @@ def _build_exclusions_summary(
             stats.append(
                 ExclusionReasonStat(
                     reason=reason,
-                    label=EXCLUSION_REASON_LABELS.get(reason, reason),
+                    label=reason_labels.get(reason, reason),
                     count=count,
                 )
             )
@@ -1725,27 +1968,38 @@ def _build_first_expense(
     participants: tuple[Participant, ...],
     default_currency: str,
     aliases: dict[str, dict[str, str]] | None = None,
+    lang: str | None = DEFAULT_LANG,
 ) -> FirstExpense | None:
     """Extract the chronologically earliest valid expense in the reporting period."""
     if not expenses:
         return None
 
+    resolved_lang = normalize_lang(lang)
+    fallback = _FALLBACK_COPY_BY_LANG[resolved_lang]
     first = min(
         expenses,
         key=lambda exp: (exp.date.timestamp(), exp.id, exp.uuid),
     )
     amount = _quantize(first.amount)
     exp_currency = (first.currency or default_currency).strip().upper() or default_currency
-    raw_category_key, category, _is_generic = resolve_expense_category(first, aliases)
-    category_key = "otro" if raw_category_key == "__generic_other__" else raw_category_key
+    raw_category_key, category, _is_generic = resolve_expense_category(
+        first,
+        aliases,
+        lang=resolved_lang,
+    )
+    category_key = (
+        fallback["other_key"]
+        if raw_category_key == "__generic_other__"
+        else raw_category_key
+    )
 
     participant_names: dict[str, str] = {
-        p.id: (p.name.strip() or "Participante") for p in participants
+        p.id: (p.name.strip() or fallback["participant"]) for p in participants
     }
     payer_name = (
         participant_names.get(first.payer_id)
         or first.payer_name.strip()
-        or "Participante"
+        or fallback["participant"]
     )
 
     split_participants: list[str] = []
@@ -1759,20 +2013,20 @@ def _build_first_expense(
         if has_positive_share:
             seen_ids.add(alloc.participant_id)
             split_participants.append(
-                participant_names.get(alloc.participant_id) or "Participante"
+                participant_names.get(alloc.participant_id) or fallback["participant"]
             )
 
     exp_date = first.date.date()
     days_into_year = (exp_date - date(exp_date.year, 1, 1)).days + 1
 
     return FirstExpense(
-        description=" ".join(first.description.split()) or "Sin descripción",
+        description=" ".join(first.description.split()) or fallback["no_description"],
         amount=amount,
-        amount_formatted=format_currency(amount, exp_currency),
+        amount_formatted=format_currency(amount, exp_currency, lang=resolved_lang),
         currency=exp_currency,
         date=exp_date.isoformat(),
-        date_formatted=_format_short_date(exp_date),
-        date_long_formatted=_format_long_date(exp_date),
+        date_formatted=_format_short_date(exp_date, lang=resolved_lang),
+        date_long_formatted=_format_long_date(exp_date, lang=resolved_lang),
         payer_id=first.payer_id,
         payer_name=payer_name,
         participants=tuple(split_participants),
@@ -1789,8 +2043,11 @@ def _build_calendar(
     currency: str,
     *,
     target_year: int | None = None,
+    lang: str | None = DEFAULT_LANG,
 ) -> CalendarReport:
     """Build 12-month mini-calendar grid metadata and pure-Decimal quantile heat levels."""
+    resolved_lang = normalize_lang(lang)
+    month_labels = _MONTH_LABELS_BY_LANG[resolved_lang]
     day_totals: dict[date, Decimal] = defaultdict(lambda: ZERO)
     day_counts: dict[date, int] = defaultdict(int)
 
@@ -1855,10 +2112,10 @@ def _build_calendar(
         iso_day = exp_day.isoformat()
         days[iso_day] = CalendarDay(
             date=iso_day,
-            date_formatted=_format_short_date(exp_day),
+            date_formatted=_format_short_date(exp_day, lang=resolved_lang),
             count=day_counts[exp_day],
             total=day_total,
-            total_formatted=format_currency(day_total, currency),
+            total_formatted=format_currency(day_total, currency, lang=resolved_lang),
             intensity=_compute_intensity(day_total),
             in_longest_streak=(streak_start <= exp_day <= streak_end),
         )
@@ -1876,14 +2133,14 @@ def _build_calendar(
                 year=display_year,
                 month=month_num,
                 key=f"{display_year:04d}-{month_num:02d}",
-                short_label=_MONTH_LABELS[month_num][0],
-                label=_MONTH_LABELS[month_num][1],
+                short_label=month_labels[month_num][0],
+                label=month_labels[month_num][1],
                 days_in_month=days_in_month,
                 first_weekday=first_weekday,
                 active_days=len(month_dates),
                 expense_count=month_count,
                 total=month_total,
-                total_formatted=format_currency(month_total, currency),
+                total_formatted=format_currency(month_total, currency, lang=resolved_lang),
             )
         )
 
@@ -2024,19 +2281,27 @@ def _compute_personality_axes(
 # =============================================================================
 
 
-def _compute_fun_comparison(total_spent: Decimal) -> FunComparison:
+def _compute_fun_comparison(
+    total_spent: Decimal,
+    lang: str | None = DEFAULT_LANG,
+) -> FunComparison:
     """Compute a playful unit-based comparison for the total spent."""
+    resolved_lang = normalize_lang(lang)
     if total_spent >= Decimal("7.00"):
-        label = "cafés de especialidad"
         unit_price = Decimal("3.50")
+        singular = "specialty coffee" if resolved_lang == "en" else "café de especialidad"
+        plural = "specialty coffees" if resolved_lang == "en" else "cafés de especialidad"
     elif total_spent >= Decimal("3.00"):
-        label = "cafés solos"
         unit_price = Decimal("1.50")
+        singular = "espresso" if resolved_lang == "en" else "café solo"
+        plural = "espressos" if resolved_lang == "en" else "cafés solos"
     else:
-        label = "chicles de menta"
         unit_price = Decimal("0.20")
+        singular = "mint gum" if resolved_lang == "en" else "chicle de menta"
+        plural = "mint gums" if resolved_lang == "en" else "chicles de menta"
 
     count = max(1, int((total_spent / unit_price).to_integral_value(rounding=ROUND_HALF_UP)))
+    label = singular if count == 1 else plural
     return FunComparison(label=label, count=count, unit_price=unit_price)
 
 
@@ -2044,8 +2309,10 @@ def _build_rivalry_tagline(
     payers_sorted: tuple[PayerStat, ...],
     top_by_count: PayerStat,
     top_by_amount: PayerStat,
+    lang: str | None = DEFAULT_LANG,
 ) -> str:
-    """Generate the default Spanish editorial tagline describing payer rivalry."""
+    """Generate the default editorial tagline describing payer rivalry."""
+    resolved_lang = normalize_lang(lang)
     active_payers = [p for p in payers_sorted if p.count > 0]
     total_pct_spread = (
         max(p.total_pct for p in payers_sorted) - min(p.total_pct for p in payers_sorted)
@@ -2060,7 +2327,14 @@ def _build_rivalry_tagline(
 
     if len(active_payers) <= 1:
         if len(payers_sorted) <= 1:
+            if resolved_lang == "en":
+                return f"{top_by_amount.name} covered every receipt this period."
             return f"{top_by_amount.name} asumió todos los tickets de este periodo."
+        if resolved_lang == "en":
+            return (
+                f"{top_by_amount.name} carried the whole group this period. "
+                "Time to pay them back!"
+            )
         return (
             f"{top_by_amount.name} ha tirado del carro en solitario este periodo. "
             "¡Habrá que compensarlo!"
@@ -2071,15 +2345,32 @@ def _build_rivalry_tagline(
         and count_pct_spread <= Decimal("2.00")
     ):
         if len(payers_sorted) > 2:
+            if resolved_lang == "en":
+                return (
+                    f"Photo finish among all {len(payers_sorted)}: "
+                    "not a transfer too many or a receipt too few."
+                )
             return (
                 f"Empate técnico entre los {len(payers_sorted)}: "
                 "ni un Bizum de más ni un ticket de menos."
             )
+        if resolved_lang == "en":
+            return "Textbook dead heat: not a transfer too many or a receipt too few."
         return "Empate técnico de manual: ni un Bizum de más ni un ticket de menos."
     if top_by_count.id == top_by_amount.id:
+        if resolved_lang == "en":
+            return (
+                f"{top_by_amount.name} sweeps the scoreboard: most receipts and highest total paid. "
+                "Everyone else owes dinner."
+            )
         return (
             f"{top_by_amount.name} domina el marcador en todo: más tickets y más dinero adelantado. "
             "El resto toca devolverlo en cenas."
+        )
+    if resolved_lang == "en":
+        return (
+            f"{top_by_count.name} taps the card all day, while {top_by_amount.name} "
+            "steps in for the heavy-hitting splits."
         )
     return (
         f"{top_by_count.name} pasa la tarjeta a todas horas, pero {top_by_amount.name} "
@@ -2093,8 +2384,12 @@ def _build_summary(
     monthly: MonthlyReport,
     categories: CategoriesReport,
     habits: HabitsReport,
+    lang: str | None = DEFAULT_LANG,
+    *,
+    top_is_food: bool | None = None,
 ) -> SummaryReport:
     """Compute a group archetype and four concise highlights for the receipt card."""
+    resolved_lang = normalize_lang(lang)
     top_category = categories.by_frequency[0]
     payers = rivalry.payers
     participant_count = len(payers)
@@ -2108,81 +2403,168 @@ def _build_summary(
         if rivalry.top_by_count_id is not None and rivalry.top_by_amount_id is not None
         else rivalry.top_by_count_name != rivalry.top_by_amount_name
     )
+    is_foodie = (
+        top_is_food
+        if top_is_food is not None
+        else (top_category.key in _FOOD_CATEGORY_KEYS)
+    )
 
     if participant_count >= 2 and total_pct_spread <= Decimal("5.00"):
         if participant_count == 2:
-            archetype_title = "Equipo 50/50 de Manual"
-            archetype_subtitle = (
-                f"Os repartís la cuenta casi al milímetro ({payers[0].total_pct:.0f}% / "
-                f"{payers[1].total_pct:.0f}%) con «{top_category.display_label}» en lo más alto."
-            )
+            if resolved_lang == "en":
+                archetype_title = "Textbook 50/50 Duo"
+                archetype_subtitle = (
+                    f"You split the bill down to the penny ({payers[0].total_pct:.0f}% / "
+                    f"{payers[1].total_pct:.0f}%) with “{top_category.display_label}” on top."
+                )
+            else:
+                archetype_title = "Equipo 50/50 de Manual"
+                archetype_subtitle = (
+                    f"Os repartís la cuenta casi al milímetro ({payers[0].total_pct:.0f}% / "
+                    f"{payers[1].total_pct:.0f}%) con «{top_category.display_label}» en lo más alto."
+                )
         else:
-            archetype_title = "Reparto Equilibrado de Manual"
             if participant_count <= 4:
                 pcts_label = " / ".join(f"{p.total_pct:.0f}%" for p in payers)
                 split_detail = f"({pcts_label})"
             else:
-                split_detail = f"entre los {participant_count}"
-            archetype_subtitle = (
-                f"Os repartís la cuenta casi al milímetro {split_detail} "
-                f"con «{top_category.display_label}» en lo más alto."
-            )
+                split_detail = (
+                    f"across all {participant_count}"
+                    if resolved_lang == "en"
+                    else f"entre los {participant_count}"
+                )
+            if resolved_lang == "en":
+                archetype_title = "Textbook Even Split"
+                archetype_subtitle = (
+                    f"You split the bill down to the penny {split_detail} "
+                    f"with “{top_category.display_label}” on top."
+                )
+            else:
+                archetype_title = "Reparto Equilibrado de Manual"
+                archetype_subtitle = (
+                    f"Os repartís la cuenta casi al milímetro {split_detail} "
+                    f"con «{top_category.display_label}» en lo más alto."
+                )
     elif participant_count >= 2 and different_leaders:
-        archetype_title = "Estratega y Metralleta"
-        archetype_subtitle = (
-            f"{rivalry.top_by_count_name} dispara en los pagos del día a día y "
-            f"{rivalry.top_by_amount_name} remata en los tickets grandes."
-        )
+        if resolved_lang == "en":
+            archetype_title = "Strategist & Rapid-Fire"
+            archetype_subtitle = (
+                f"{rivalry.top_by_count_name} fires off everyday tabs and "
+                f"{rivalry.top_by_amount_name} closes out the big-ticket bills."
+            )
+        else:
+            archetype_title = "Estratega y Metralleta"
+            archetype_subtitle = (
+                f"{rivalry.top_by_count_name} dispara en los pagos del día a día y "
+                f"{rivalry.top_by_amount_name} remata en los tickets grandes."
+            )
     elif habits.favorite_weekday.weekday in (4, 5, 6) and totals.average_ticket >= Decimal("30.00"):
-        archetype_title = "Los Disfrutones del Finde"
-        archetype_subtitle = (
-            f"Los {habits.favorite_weekday.label.lower()} mandan en el calendario: "
-            f"ticket medio de {totals.average_ticket_formatted} y «{top_category.display_label}» en cabeza."
-        )
+        if resolved_lang == "en":
+            archetype_title = "Weekend Bon Vivants"
+            archetype_subtitle = (
+                f"{habits.favorite_weekday.label}s rule the calendar: "
+                f"average ticket of {totals.average_ticket_formatted} and “{top_category.display_label}” leading."
+            )
+        else:
+            archetype_title = "Los Disfrutones del Finde"
+            weekday_plural = _WEEKDAY_PLURAL_ES.get(
+                habits.favorite_weekday.weekday,
+                habits.favorite_weekday.label.lower(),
+            )
+            archetype_subtitle = (
+                f"Los {weekday_plural} mandan en el calendario: "
+                f"ticket medio de {totals.average_ticket_formatted} y «{top_category.display_label}» en cabeza."
+            )
     elif habits.longest_streak.days >= 5:
-        archetype_title = "Imparables en Racha"
-        streak_scope = (
-            f"{totals.expense_count} tickets acumulados."
-            if participant_count <= 1
-            else f"{totals.expense_count} tickets acumulados juntos."
-        )
-        archetype_subtitle = (
-            f"{habits.longest_streak.days} días seguidos registrando gastos sin tregua y "
-            f"{streak_scope}"
-        )
+        if resolved_lang == "en":
+            archetype_title = "Unstoppable Streak"
+            streak_scope = (
+                f"{totals.expense_count} receipts logged."
+                if participant_count <= 1
+                else f"{totals.expense_count} receipts logged together."
+            )
+            archetype_subtitle = (
+                f"{habits.longest_streak.days} consecutive days logging expenses without slowing down and "
+                f"{streak_scope}"
+            )
+        else:
+            archetype_title = "Imparables en Racha"
+            streak_scope = (
+                f"{totals.expense_count} tickets acumulados."
+                if participant_count <= 1
+                else f"{totals.expense_count} tickets acumulados juntos."
+            )
+            archetype_subtitle = (
+                f"{habits.longest_streak.days} días seguidos registrando gastos sin tregua y "
+                f"{streak_scope}"
+            )
     elif totals.expense_count >= 120:
-        archetype_title = "Coleccionistas de Tickets"
-        archetype_subtitle = (
-            f"{totals.expense_count} gastos compartidos con «{top_category.display_label}» "
-            "liderando el presupuesto. No se escapa ni una."
+        if resolved_lang == "en":
+            archetype_title = "Receipt Collectors"
+            archetype_subtitle = (
+                f"{totals.expense_count} shared expenses with “{top_category.display_label}” "
+                "leading the budget. Nothing slips past you."
+            )
+        else:
+            archetype_title = "Coleccionistas de Tickets"
+            archetype_subtitle = (
+                f"{totals.expense_count} gastos compartidos con «{top_category.display_label}» "
+                "liderando el presupuesto. No se escapa ni una."
+            )
+    else:
+        if resolved_lang == "en":
+            archetype_title = "Foodie Investors" if is_foodie else "Plan Partners"
+            moment_unit = "shared moment" if totals.expense_count == 1 else "shared moments"
+            archetype_subtitle = (
+                f"{totals.expense_count} {moment_unit}, {totals.total_spent_formatted} in play, "
+                f"and “{top_category.display_label}” stealing the spotlight."
+            )
+        else:
+            archetype_title = "Los Foodies Inversores" if is_foodie else "Socios de Planes"
+            moment_unit = (
+                "momento compartido" if totals.expense_count == 1 else "momentos compartidos"
+            )
+            archetype_subtitle = (
+                f"{totals.expense_count} {moment_unit}, {totals.total_spent_formatted} en juego "
+                f"y «{top_category.display_label}» como gran protagonista."
+            )
+
+    if resolved_lang == "en":
+        streak_unit = "day" if habits.longest_streak.days == 1 else "days"
+        expense_unit = "expense" if habits.longest_streak.expense_count == 1 else "expenses"
+        highlights = (
+            HighlightItem(label="Total spent", value=totals.total_spent_formatted),
+            HighlightItem(
+                label="Peak month",
+                value=f"{monthly.peak_month.label} ({monthly.peak_month.total_formatted})",
+            ),
+            HighlightItem(
+                label="Top category",
+                value=f"{top_category.display_label} ({top_category.count}x)",
+            ),
+            HighlightItem(
+                label="Longest streak",
+                value=f"{habits.longest_streak.days} {streak_unit} ({habits.longest_streak.expense_count} {expense_unit})",
+            ),
         )
     else:
-        archetype_title = (
-            "Los Foodies Inversores"
-            if top_category.key in {"restaurantes y bares", "comestibles", "comida y bebida", "supermercado"}
-            else "Socios de Planes"
+        streak_unit = "día" if habits.longest_streak.days == 1 else "días"
+        expense_unit = "gasto" if habits.longest_streak.expense_count == 1 else "gastos"
+        highlights = (
+            HighlightItem(label="Total compartido", value=totals.total_spent_formatted),
+            HighlightItem(
+                label="Mes récord",
+                value=f"{monthly.peak_month.label} ({monthly.peak_month.total_formatted})",
+            ),
+            HighlightItem(
+                label="Categoría top",
+                value=f"{top_category.display_label} ({top_category.count}x)",
+            ),
+            HighlightItem(
+                label="Racha máxima",
+                value=f"{habits.longest_streak.days} {streak_unit} ({habits.longest_streak.expense_count} {expense_unit})",
+            ),
         )
-        archetype_subtitle = (
-            f"{totals.expense_count} momentos compartidos, {totals.total_spent_formatted} en juego "
-            f"y «{top_category.display_label}» como gran protagonista."
-        )
-
-    streak_unit = "día" if habits.longest_streak.days == 1 else "días"
-    highlights = (
-        HighlightItem(label="Total compartido", value=totals.total_spent_formatted),
-        HighlightItem(
-            label="Mes récord",
-            value=f"{monthly.peak_month.label} ({monthly.peak_month.total_formatted})",
-        ),
-        HighlightItem(
-            label="Categoría top",
-            value=f"{top_category.display_label} ({top_category.count}x)",
-        ),
-        HighlightItem(
-            label="Racha máxima",
-            value=f"{habits.longest_streak.days} {streak_unit} ({habits.longest_streak.expense_count} gastos)",
-        ),
-    )
 
     return SummaryReport(
         archetype_title=archetype_title,
@@ -2418,6 +2800,239 @@ _PERSONALITY_ARCHETYPES: dict[str, dict[str, Any]] = {
 }
 
 
+_PERSONALITY_ARCHETYPES_EN: dict[str, dict[str, Any]] = {
+    "EFRG": {
+        "key": "reyes_del_finde",
+        "title": "Weekend Royalty",
+        "tagline": "Down-to-the-penny splits and big plans every Friday.",
+        "description": (
+            "You split tabs with watchmaker precision and save the headline tickets "
+            "for making the most of weekends all year long."
+        ),
+        "solo_description": (
+            "You stay in total solo control and know exactly when to invest in standout "
+            "weekend plans from January to December."
+        ),
+        "aura_colors": ("#FF5E3A", "#FFD166"),
+    },
+    "EFRM": {
+        "key": "maestros_del_vermut",
+        "title": "Daytime Hangout Pros",
+        "tagline": "A thousand little weekend treats split in perfect harmony.",
+        "description": (
+            "Your superpower is sharing every coffee, bite, and Friday-to-Sunday stroll "
+            "at a steady pace with spotless tabs."
+        ),
+        "solo_description": (
+            "You savor small weekend pleasures at a steady rhythm, keeping every last "
+            "receipt neatly logged."
+        ),
+        "aura_colors": ("#FF7A59", "#00C2A8"),
+    },
+    "EFPG": {
+        "key": "escapistas_de_lujo",
+        "title": "Luxury Getaway Squad",
+        "tagline": "Selective outings, but when you escape you go all out.",
+        "description": (
+            "You concentrate your spending on memorable weekend moments and standout "
+            "trips, always split straight down the middle."
+        ),
+        "solo_description": (
+            "You save your energy for signature weekend escapes and memorable splurges "
+            "clustered around standout dates."
+        ),
+        "aura_colors": ("#6C4BFF", "#FF6B9D"),
+    },
+    "EFPM": {
+        "key": "chispa_de_sabado",
+        "title": "Saturday Spark",
+        "tagline": "Spontaneous bursts of simple plans in great company.",
+        "description": (
+            "When the weekend rolls around, light receipts and quick rounds fly in, "
+            "and nobody lags behind when tapping the card."
+        ),
+        "solo_description": (
+            "You alternate calm stretches with lively weekends packed with small treats "
+            "and improvised plans."
+        ),
+        "aura_colors": ("#FF4D79", "#FFB703"),
+    },
+    "EDRG": {
+        "key": "tandem_de_precision",
+        "title": "Precision Duo",
+        "tagline": "Top-tier organization and ambitious plans all year round.",
+        "description": (
+            "You balance weekday accounts month after month without breaking a sweat, "
+            "blending consistency with big-ticket moves."
+        ),
+        "solo_description": (
+            "You keep a rock-solid cadence all year, favoring higher-value purchases "
+            "throughout your daily routine."
+        ),
+        "aura_colors": ("#00C2A8", "#8585E8"),
+    },
+    "EDRM": {
+        "key": "metronomo_del_cafe",
+        "title": "Coffee Metronome",
+        "tagline": "Everyday life split to the cent, never missing a beat.",
+        "description": (
+            "You are the definition of consistency: daily errands, coffees, and groceries "
+            "shared with textbook balance across the calendar."
+        ),
+        "solo_description": (
+            "Your calendar shines with regularity: small everyday expenses logged with "
+            "metronome discipline."
+        ),
+        "aura_colors": ("#10B981", "#38BDF8"),
+    },
+    "EDPG": {
+        "key": "arquitectos_de_hitos",
+        "title": "Milestone Architects",
+        "tagline": "Calm weekdays and masterstrokes when it really counts.",
+        "description": (
+            "No need to log every day: you pick key moments for big, thoughtfully "
+            "shared investments with clean splits."
+        ),
+        "solo_description": (
+            "You focus your budget on major milestones through the year, choosing big "
+            "purchases over daily drips."
+        ),
+        "aura_colors": ("#4F46E5", "#06D6A0"),
+    },
+    "EDPM": {
+        "key": "minimalistas_en_sincronia",
+        "title": "Synced Minimalists",
+        "tagline": "Lean, thoughtful tabs shared with a feather touch.",
+        "description": (
+            "You only open Tricount when it matters, with modest weekday receipts and "
+            "splits so clean there is barely anything left to settle."
+        ),
+        "solo_description": (
+            "Pure minimalism: you log light expenses only on occasion, keeping things "
+            "effortless and uncluttered."
+        ),
+        "aura_colors": ("#2EC4B6", "#A78BFA"),
+    },
+    "CFRG": {
+        "key": "capitan_de_planazos",
+        "title": "Captain of Big Plans",
+        "tagline": "Bold card taps and legendary weekends all year long.",
+        "description": (
+            "One brave card leads the charge almost every time so Friday-to-Sunday "
+            "adventures never skip a single month."
+        ),
+        "solo_description": (
+            "You captain your solo spending with a steady calendar full of standout "
+            "weekend plans."
+        ),
+        "aura_colors": ("#FF3D71", "#FF9F1C"),
+    },
+    "CFRM": {
+        "key": "anfitrion_de_rondas",
+        "title": "Host of the Round",
+        "tagline": "Always first to cover the next weekend round.",
+        "description": (
+            "One lead wallet keeps firing off small weekend tickets to keep the social "
+            "calendar buzzing non-stop."
+        ),
+        "solo_description": (
+            "You stick to your weekend rituals: plenty of small outings spread steadily "
+            "across the year."
+        ),
+        "aura_colors": ("#F97316", "#EC4899"),
+    },
+    "CFPG": {
+        "key": "comandante_de_escapadas",
+        "title": "Getaway Commander",
+        "tagline": "Instant bookings and all-out weekend trips.",
+        "description": (
+            "Whenever a big weekend escape pops up, someone takes command of the "
+            "logistics and fronts the headline bookings without flinching."
+        ),
+        "solo_description": (
+            "Your year is defined by unforgettable peaks: big getaways and headline plans "
+            "packed into key dates."
+        ),
+        "aura_colors": ("#7C3AED", "#F43F5E"),
+    },
+    "CFPM": {
+        "key": "espiritu_improvisado",
+        "title": "Spontaneous Spirit",
+        "tagline": "Last-minute weekend plans with one card to the rescue.",
+        "description": (
+            "The best afternoons are unplanned: you bunch your spending into lively "
+            "weekend bursts with quick tabs and someone leading the way."
+        ),
+        "solo_description": (
+            "You run on weekend impulses: spontaneous bursts of light plans whenever "
+            "the mood strikes."
+        ),
+        "aura_colors": ("#EC4899", "#FACC15"),
+    },
+    "CDRG": {
+        "key": "motor_del_dia_a_dia",
+        "title": "Everyday Engine",
+        "tagline": "Unstoppable consistency with the big buys locked in.",
+        "description": (
+            "One lead payer drives the major weekday purchases while the calendar keeps "
+            "a steady pulse all year long."
+        ),
+        "solo_description": (
+            "You drive things solo with a remarkably steady pace and bold choices on "
+            "your everyday purchases."
+        ),
+        "aura_colors": ("#3B82F6", "#F97316"),
+    },
+    "CDRM": {
+        "key": "coleccionistas_de_tickets",
+        "title": "Receipt Collectors",
+        "tagline": "Not a single coffee or errand slips past the radar.",
+        "description": (
+            "Someone has the fastest thumb in Tricount: a steady daily drip of small "
+            "tickets across nearly every month."
+        ),
+        "solo_description": (
+            "Not a single receipt escapes you: daily consistency and sharp tracking of "
+            "small expenses all year."
+        ),
+        "aura_colors": ("#0EA5E9", "#A855F7"),
+    },
+    "CDPG": {
+        "key": "estrategas_de_golpe_maestro",
+        "title": "Masterstroke Strategists",
+        "tagline": "Rare appearances, maximum scoreboard impact.",
+        "description": (
+            "You let the app breathe for weeks, and when a major weekday expense lands, "
+            "someone steps up front without blinking."
+        ),
+        "solo_description": (
+            "You prefer big, deliberate moves: fewer entries on the calendar, yet every "
+            "single one counts."
+        ),
+        "aura_colors": ("#6366F1", "#FF5E3A"),
+    },
+    "CDPM": {
+        "key": "exploradores_ligeros",
+        "title": "Light Explorers",
+        "tagline": "Traveling light, straight to the essentials.",
+        "description": (
+            "Occasional weekday entries, easygoing amounts, and one card ready to keep "
+            "things moving on the fly."
+        ),
+        "solo_description": (
+            "A nimble, fuss-free year: small occasional expenses logged right when you "
+            "need them."
+        ),
+        "aura_colors": ("#14B8A6", "#F59E0B"),
+    },
+}
+
+_PERSONALITY_ARCHETYPES_BY_LANG: dict[Language, dict[str, dict[str, Any]]] = {
+    "es": _PERSONALITY_ARCHETYPES,
+    "en": _PERSONALITY_ARCHETYPES_EN,
+}
+
+
 def _build_personality(
     expenses: list[Expense],
     totals: ReportTotals,
@@ -2425,8 +3040,10 @@ def _build_personality(
     monthly: MonthlyReport,
     habits: HabitsReport,
     currency: str,
+    lang: str | None = DEFAULT_LANG,
 ) -> PersonalityReport:
-    """Build the deterministic 4-letter financial personality report with Spanish copy."""
+    """Build the deterministic 4-letter financial personality report with localized copy."""
+    resolved_lang = normalize_lang(lang)
     axes = _compute_personality_axes(expenses, totals, rivalry, monthly, habits, currency)
     code: str = axes["code"]
     is_solo: bool = axes["is_solo"]
@@ -2435,57 +3052,116 @@ def _build_personality(
     consistency_score: int = axes["consistency_score"]
     ticket_score: int = axes["ticket_score"]
 
-    profile = _PERSONALITY_ARCHETYPES[code]
+    profile = _PERSONALITY_ARCHETYPES_BY_LANG[resolved_lang][code]
     description = profile["solo_description"] if is_solo else profile["description"]
 
-    if is_solo:
-        balance_detail = "Modo solitario: un único protagonista asume el 100% de los tickets."
-    elif axes["balance_letter"] == "E":
-        balance_detail = f"Índice de reparto equilibrado del {balance_score}% entre participantes."
-    else:
-        balance_detail = (
-            f"{rivalry.top_by_amount_name} lleva la delantera en pagos (equilibrio {balance_score}%)."
+    if resolved_lang == "en":
+        if is_solo:
+            balance_detail = "Solo mode: one protagonist covers 100% of receipts."
+        elif axes["balance_letter"] == "E":
+            balance_detail = f"Balanced split index of {balance_score}% across participants."
+        else:
+            balance_detail = (
+                f"{rivalry.top_by_amount_name} leads payments ({balance_score}% balance)."
+            )
+
+        weekend_detail = (
+            f"{weekend_score}% of spending happens Friday through Sunday."
+            if axes["weekend_letter"] == "F"
+            else f"{100 - weekend_score}% of spending happens Monday through Thursday."
+        )
+        consistency_detail = (
+            f"Activity spread across {axes['active_months']} of {axes['total_months']} months."
+            if axes["consistency_letter"] == "R"
+            else f"Concentrated peaks with {monthly.peak_month.label} setting the pace."
+        )
+        ticket_detail = (
+            f"Average ticket of {totals.average_ticket_formatted}, geared toward big plans."
+            if axes["ticket_letter"] == "G"
+            else f"Nimble average ticket of {totals.average_ticket_formatted} on frequent buys."
         )
 
-    weekend_detail = (
-        f"El {weekend_score}% del gasto sucede de viernes a domingo."
-        if axes["weekend_letter"] == "F"
-        else f"El {100 - weekend_score}% del gasto ocurre de lunes a jueves."
-    )
-    consistency_detail = (
-        f"Actividad repartida en {axes['active_months']} de {axes['total_months']} meses."
-        if axes["consistency_letter"] == "R"
-        else f"Picos concentrados con {monthly.peak_month.label} marcando el ritmo."
-    )
-    ticket_detail = (
-        f"Ticket medio de {totals.average_ticket_formatted}, orientado a grandes planes."
-        if axes["ticket_letter"] == "G"
-        else f"Ticket medio ágil de {totals.average_ticket_formatted} en gastos frecuentes."
-    )
+        # Concise Contract #4 labels so Slide 10 cards (<=9 chars) and poles (<=10 chars) never clip.
+        balance_card = (
+            "Balanced"
+            if axes["balance_letter"] == "E"
+            else ("Solo" if is_solo else "Captain")
+        )
+        weekend_card = "Fri–Sun" if axes["weekend_letter"] == "F" else "Daily"
+        consistency_card = "Regular" if axes["consistency_letter"] == "R" else "Peaks"
+        ticket_card = "Grand" if axes["ticket_letter"] == "G" else "Micro"
+
+        axis_labels = ("Split", "Weekly rhythm", "Yearly pace", "Ticket profile")
+        pole_balance_left = "Solo" if is_solo else "Captain"
+        pole_balance_right = "Even"
+        pole_weekend_left, pole_weekend_right = "Daily", "Fri–Sun"
+        pole_consistency_left, pole_consistency_right = "Peaks", "Regular"
+        pole_ticket_left, pole_ticket_right = "Micro", "Grand"
+    else:
+        if is_solo:
+            balance_detail = "Modo solitario: un único protagonista asume el 100% de los tickets."
+        elif axes["balance_letter"] == "E":
+            balance_detail = f"Índice de reparto equilibrado del {balance_score}% entre participantes."
+        else:
+            balance_detail = (
+                f"{rivalry.top_by_amount_name} lleva la delantera en pagos (equilibrio {balance_score}%)."
+            )
+
+        weekend_detail = (
+            f"El {weekend_score}% del gasto sucede de viernes a domingo."
+            if axes["weekend_letter"] == "F"
+            else f"El {100 - weekend_score}% del gasto ocurre de lunes a jueves."
+        )
+        consistency_detail = (
+            f"Actividad repartida en {axes['active_months']} de {axes['total_months']} meses."
+            if axes["consistency_letter"] == "R"
+            else f"Picos concentrados con {monthly.peak_month.label} marcando el ritmo."
+        )
+        ticket_detail = (
+            f"Ticket medio de {totals.average_ticket_formatted}, orientado a grandes planes."
+            if axes["ticket_letter"] == "G"
+            else f"Ticket medio ágil de {totals.average_ticket_formatted} en gastos frecuentes."
+        )
+
+        balance_card = (
+            "Equilibrado"
+            if axes["balance_letter"] == "E"
+            else ("Solitario" if is_solo else "Capitán")
+        )
+        weekend_card = "Finde" if axes["weekend_letter"] == "F" else "Diario"
+        consistency_card = "Regular" if axes["consistency_letter"] == "R" else "Picos"
+        ticket_card = "Gran Plan" if axes["ticket_letter"] == "G" else "Micro-Goteo"
+
+        axis_labels = ("Reparto", "Ritmo semanal", "Cadencia anual", "Perfil de ticket")
+        pole_balance_left = "Solitario" if is_solo else "Capitán"
+        pole_balance_right = "Equilibrado"
+        pole_weekend_left, pole_weekend_right = "Diario", "Finde"
+        pole_consistency_left, pole_consistency_right = "Picos", "Regular"
+        pole_ticket_left, pole_ticket_right = "Micro-Goteo", "Gran Plan"
 
     legend = (
         PersonalityCodeLetter(
             letter=axes["balance_letter"],
             axis="balance",
-            label="Equilibrado" if axes["balance_letter"] == "E" else ("Solitario" if is_solo else "Capitán"),
+            label=balance_card,
             detail=balance_detail,
         ),
         PersonalityCodeLetter(
             letter=axes["weekend_letter"],
             axis="weekend",
-            label="Finde" if axes["weekend_letter"] == "F" else "Diario",
+            label=weekend_card,
             detail=weekend_detail,
         ),
         PersonalityCodeLetter(
             letter=axes["consistency_letter"],
             axis="consistency",
-            label="Regular" if axes["consistency_letter"] == "R" else "Picos",
+            label=consistency_card,
             detail=consistency_detail,
         ),
         PersonalityCodeLetter(
             letter=axes["ticket_letter"],
             axis="ticket",
-            label="Gran Plan" if axes["ticket_letter"] == "G" else "Micro-Goteo",
+            label=ticket_card,
             detail=ticket_detail,
         ),
     )
@@ -2521,41 +3197,41 @@ def _build_personality(
     traits = (
         _make_trait(
             "balance",
-            "Reparto",
+            axis_labels[0],
             "C",
-            "Solitario" if is_solo else "Capitán",
+            pole_balance_left,
             "E",
-            "Equilibrado",
+            pole_balance_right,
             balance_score,
             axes["balance_letter"],
         ),
         _make_trait(
             "weekend",
-            "Ritmo semanal",
+            axis_labels[1],
             "D",
-            "Diario",
+            pole_weekend_left,
             "F",
-            "Finde",
+            pole_weekend_right,
             weekend_score,
             axes["weekend_letter"],
         ),
         _make_trait(
             "consistency",
-            "Cadencia anual",
+            axis_labels[2],
             "P",
-            "Picos",
+            pole_consistency_left,
             "R",
-            "Regular",
+            pole_consistency_right,
             consistency_score,
             axes["consistency_letter"],
         ),
         _make_trait(
             "ticket",
-            "Perfil de ticket",
+            axis_labels[3],
             "M",
-            "Micro-Goteo",
+            pole_ticket_left,
             "G",
-            "Gran Plan",
+            pole_ticket_right,
             ticket_score,
             axes["ticket_letter"],
         ),
@@ -2583,8 +3259,11 @@ def build_wrapped_report(
     data: TricountData,
     year: int | Literal["all"] | None = None,
     aliases: dict[str, dict[str, str]] | None = None,
+    lang: str | None = DEFAULT_LANG,
 ) -> WrappedReport:
     """Filter valid Tricount expenses for a period and compute the full WrappedReport."""
+    resolved_lang = normalize_lang(lang)
+    fallback = _FALLBACK_COPY_BY_LANG[resolved_lang]
     resolved_year = _resolve_year_filter(year)
 
     reason_counts: Counter[str] = Counter()
@@ -2607,9 +3286,10 @@ def build_wrapped_report(
             parse_skipped=len(data.skipped_entries),
             filtered_invalid=filtered_invalid_count,
             outside_period=0,
+            lang=resolved_lang,
         )
         raise EmptyPeriodError(
-            "No valid expenses found in this Tricount.",
+            fallback["empty_no_valid"],
             exclusions=exclusions,
         )
 
@@ -2617,7 +3297,7 @@ def build_wrapped_report(
     if resolved_year is None:
         filtered = all_valid
         is_all_time = True
-        period_label = "Todo el histórico"
+        period_label = fallback["all_time"]
     else:
         filtered = []
         for exp in all_valid:
@@ -2635,14 +3315,14 @@ def build_wrapped_report(
         parse_skipped=len(data.skipped_entries),
         filtered_invalid=filtered_invalid_count,
         outside_period=outside_period_count,
+        lang=resolved_lang,
     )
 
     if not filtered:
         available_years = sorted({exp.date.year for exp in all_valid})
         years_text = ", ".join(str(y) for y in available_years)
         raise EmptyPeriodError(
-            f"No valid expenses found for year {resolved_year}. "
-            f"Available years: {years_text}.",
+            fallback["empty_year"].format(year=resolved_year, years=years_text),
             exclusions=exclusions,
         )
 
@@ -2661,34 +3341,95 @@ def build_wrapped_report(
         year=resolved_year,
         currency=currency,
         currency_symbol=_get_currency_symbol(currency),
-        participants=_build_participants_list(data.participants, filtered),
+        participants=_build_participants_list(data.participants, filtered, lang=resolved_lang),
         generated_at=date.today().isoformat(),
+        lang=resolved_lang,
     )
 
     totals = ReportTotals(
         total_spent=total_spent,
-        total_spent_formatted=format_currency(total_spent, currency),
+        total_spent_formatted=format_currency(total_spent, currency, lang=resolved_lang),
         expense_count=expense_count,
         average_ticket=average_ticket,
-        average_ticket_formatted=format_currency(average_ticket, currency),
-        fun_comparison=_compute_fun_comparison(total_spent),
+        average_ticket_formatted=format_currency(average_ticket, currency, lang=resolved_lang),
+        fun_comparison=_compute_fun_comparison(total_spent, lang=resolved_lang),
     )
 
-    rivalry = _build_rivalry(filtered, data.participants, total_spent, currency)
-    balances = _build_balances(filtered, data.participants, currency)
-    monthly = _build_monthly(filtered, currency, target_year=resolved_year)
-    categories = _build_categories(filtered, total_spent, aliases, currency)
-    epic_expenses, smallest_expense = _build_epic_and_smallest(filtered, currency, aliases)
-    habits = _build_habits(filtered, currency)
-    summary = _build_summary(totals, rivalry, monthly, categories, habits)
-    first_expense = _build_first_expense(filtered, data.participants, currency, aliases)
+    rivalry = _build_rivalry(
+        filtered,
+        data.participants,
+        total_spent,
+        currency,
+        lang=resolved_lang,
+    )
+    balances = _build_balances(
+        filtered,
+        data.participants,
+        currency,
+        lang=resolved_lang,
+    )
+    monthly = _build_monthly(
+        filtered,
+        currency,
+        target_year=resolved_year,
+        lang=resolved_lang,
+    )
+    categories = _build_categories(
+        filtered,
+        total_spent,
+        aliases,
+        currency,
+        lang=resolved_lang,
+    )
+    top_cat_key = categories.by_frequency[0].key
+    top_is_food = (
+        top_cat_key in _FOOD_CATEGORY_KEYS
+        or any(
+            not (exp.category_custom or "").strip()
+            and resolve_expense_category(exp, aliases, lang=resolved_lang)[0] == top_cat_key
+            and (exp.category or "").strip().upper() in _FOOD_CATEGORY_ENUMS
+            for exp in filtered
+        )
+    )
+    epic_expenses, smallest_expense = _build_epic_and_smallest(
+        filtered,
+        currency,
+        aliases,
+        lang=resolved_lang,
+    )
+    habits = _build_habits(filtered, currency, lang=resolved_lang)
+    summary = _build_summary(
+        totals,
+        rivalry,
+        monthly,
+        categories,
+        habits,
+        lang=resolved_lang,
+        top_is_food=top_is_food,
+    )
+    first_expense = _build_first_expense(
+        filtered,
+        data.participants,
+        currency,
+        aliases,
+        lang=resolved_lang,
+    )
     calendar_report = _build_calendar(
         filtered,
         habits.longest_streak,
         currency,
         target_year=resolved_year,
+        lang=resolved_lang,
     )
-    personality = _build_personality(filtered, totals, rivalry, monthly, habits, currency)
+    personality = _build_personality(
+        filtered,
+        totals,
+        rivalry,
+        monthly,
+        habits,
+        currency,
+        lang=resolved_lang,
+    )
 
     return WrappedReport(
         meta=meta,

@@ -3,6 +3,10 @@
   "name": "Editorial Op-Art & Retro Receipt",
   "year": 2026,
   "description": "Diseño editorial de alto contraste, gráficos op-art, primer ticket, mapa diario anual, personalidad financiera y ticket térmico retro.",
+  "description_i18n": {
+    "es": "Diseño editorial de alto contraste, gráficos op-art, primer ticket, mapa diario anual, personalidad financiera y ticket térmico retro.",
+    "en": "High-contrast editorial design, op-art graphics, first receipt slip, yearly daily heatmap, financial personality, and retro thermal receipt."
+  },
   "template": "slides.html",
   "css": "theme.css",
   "js": "theme.js",
